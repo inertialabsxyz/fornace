@@ -1,0 +1,9 @@
+std::vector<float> xv(size_t(s.k * m));
+                    for (float &v : xv) v = normal(rng);
+                    const size_t nbytes = wb + size_t(m) * size_t(s.k + s.n) * 4;
+                    const double roof = double(nbytes) / BANDWIDTH * 1e6;
+
+                    for (const char *mode : {"hot", "cold"}) {
+                        if (!only(modes, mode)) continue;
+                        const bool hot = !strcmp(mode, "hot");
+                        const size_t ring = hot ? 1 : copies;

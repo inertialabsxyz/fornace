@@ -1,0 +1,72 @@
+The determinism matrix: 20 prompts, 18 settings, 360 generations, 480
+verifications. bench/runs/receipt/2026-11-30-85b92b9-matrix.jsonl has one line for each verification, with each
+position that is not the sampler's choice ("misses": position, rank,
+margin). bench/runs/receipt/2026-11-30-85b92b9-matrix-generate.csv has one line for each generation, with
+the hash of the output of row 0.
+
+Code: the commit 85b92b9 and a change that adds "warmup_same" and "misses",
+which was not committed at the time of the run. The SHA-256 of the
+fornace-receipt binary is
+fc677528f13e9b79c0b5d1b0894f73cec59c1dc9837831a5f558e20fde1f70e3.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1 (26B131), on a charger, power mode 0.
+Model: Qwen2.5-0.5B-Instruct. Prompts: bench/prompts/receipt/. None is a
+prompt that the tolerances were fixed from.
+
+A generation has one warm-up, and "warmup_same" counts a warm-up with the
+same tokens (the same process). The verifier is a new process: token check
+and re-run. For batch 4 it verifies row 0 and row 3. Temperature 0.8 and
+seed 42 for seeded, and the seeded batch 4 does not exist in the command.
+
+generate: --model models/qwen2.5-0.5b-instruct --dtype DTYPE --attention ATT
+  --batch B --prompt-file P --max-new-tokens 256 --ignore-eos --warmup 1
+  [--temperature 0.8 --seed 42] --out OUT.json --costs COSTS
+verify: OUT.json.receipt --known-keys KEYS --model models/qwen2.5-0.5b-instruct
+  --engine BINARY --prompt-file P --output OUT.json --row ROW --token-check
+  --rerun --json bench/runs/receipt/2026-11-30-85b92b9-matrix.jsonl
+
+Summary (the columns: setting | generations, same-process match, rows equal |
+verifications, re-run match | choice, near ties, failures | largest margin |
+receipts that fail the token check | largest rank in a miss; then the
+comparisons between settings with the first token that differs):
+
+setting | gens same-proc roweq | verifs rerun-same | choice near fail | max margin(all misses) max pos-rate | checks failed | maxrank
+f16-greedy-fused-1 | 20 20 20 | 20 20 | 5061 58 1 | 0.3125 | fail recs 1 | rank 2
+f16-greedy-fused-4 | 20 20 20 | 40 40 | 10084 154 2 | 0.30682 | fail recs 2 | rank 2
+f16-greedy-naive-1 | 20 20 20 | 20 20 | 5032 87 1 | 0.5 | fail recs 1 | rank 2
+f16-greedy-naive-4 | 20 20 20 | 40 40 | 10110 128 2 | 0.52273 | fail recs 2 | rank 2
+f16-seeded-fused-1 | 20 20 20 | 20 20 | 4343 776 1 | 0.08845 | fail recs 1 | rank 7924
+f16-seeded-naive-1 | 20 20 20 | 20 20 | 4326 792 2 | 0.07693 | fail recs 2 | rank 4298
+q4-greedy-fused-1 | 20 20 20 | 20 20 | 5120 0 0 | 0 | fail recs 0 | rank 0
+q4-greedy-fused-4 | 20 20 20 | 40 40 | 10240 0 0 | 0 | fail recs 0 | rank 0
+q4-greedy-naive-1 | 20 20 20 | 20 20 | 5120 0 0 | 0 | fail recs 0 | rank 0
+q4-greedy-naive-4 | 20 20 20 | 40 40 | 10240 0 0 | 0 | fail recs 0 | rank 0
+q4-seeded-fused-1 | 20 20 20 | 20 20 | 5113 7 0 | 0.0 | fail recs 0 | rank 12441
+q4-seeded-naive-1 | 20 20 20 | 20 20 | 5112 8 0 | 0.0 | fail recs 0 | rank 3395
+q8-greedy-fused-1 | 20 20 20 | 20 20 | 5120 0 0 | 0 | fail recs 0 | rank 0
+q8-greedy-fused-4 | 20 20 20 | 40 40 | 10240 0 0 | 0 | fail recs 0 | rank 0
+q8-greedy-naive-1 | 20 20 20 | 20 20 | 5120 0 0 | 0 | fail recs 0 | rank 0
+q8-greedy-naive-4 | 20 20 20 | 40 40 | 10240 0 0 | 0 | fail recs 0 | rank 0
+q8-seeded-fused-1 | 20 20 20 | 20 20 | 4988 132 0 | 0.0005 | fail recs 0 | rank 4467
+q8-seeded-naive-1 | 20 20 20 | 20 20 | 4983 137 0 | 0.0006 | fail recs 0 | rank 4467
+b1 vs b4 f16 naive 1 / 20 [2, 10, 18, 18, 19, 21, 22, 23, 37, 41, 43, 49, 52, 78, 79, 86, 91, 91, 107]
+b1 vs b4 f16 fused 4 / 20 [1, 2, 6, 9, 14, 14, 15, 21, 28, 30, 35, 42, 55, 60, 86, 111]
+naive vs fused f16 greedy 1 / 20 [1, 2, 4, 8, 10, 10, 13, 13, 14, 15, 19, 19, 28, 35, 36, 37, 39, 44, 67]
+naive vs fused f16 seeded 0 / 20 [0, 1, 1, 2, 2, 2, 2, 3, 3, 4, 6, 6, 8, 8, 8, 8, 10, 14, 16, 18]
+b1 vs b4 q8 naive 20 / 20 []
+b1 vs b4 q8 fused 20 / 20 []
+naive vs fused q8 greedy 20 / 20 []
+naive vs fused q8 seeded 19 / 20 [97]
+b1 vs b4 q4 naive 20 / 20 []
+b1 vs b4 q4 fused 20 / 20 []
+naive vs fused q4 greedy 20 / 20 []
+naive vs fused q4 seeded 15 / 20 [3, 104, 116, 122, 124]
+failures
+f16-greedy-naive-1 04-alice son.receipt [[87, 2, 0.5]]
+f16-greedy-fused-1 19-code son.receipt [[66, 1, 0.3125]]
+f16-seeded-naive-1 09-alice son.receipt [[150, 2, 0.07065492038199665]]
+f16-seeded-naive-1 10-alice son.receipt [[171, 0, 0.07692576861745727]]
+f16-seeded-fused-1 15-readme son.receipt [[29, 41, 0.08845002928720092]]
+f16-greedy-naive-4 10-alice n.0.receipt [[124, 1, 0.5227279663085938]]
+f16-greedy-naive-4 10-alice n.3.receipt [[124, 1, 0.5227279663085938]]
+f16-greedy-fused-4 12-readme n.0.receipt [[132, 2, 0.30681800842285156]]
+f16-greedy-fused-4 12-readme n.3.receipt [[132, 2, 0.30681800842285156]]

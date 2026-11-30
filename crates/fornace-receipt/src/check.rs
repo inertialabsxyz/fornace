@@ -421,6 +421,9 @@ pub struct TokenCounts {
     /// The largest rank of the claimed token in a near tie. 0 is the top
     /// token.
     pub near_tie_rank: usize,
+    /// Each near tie and failure: the position, the rank of the claimed
+    /// token, and the margin.
+    pub misses: Vec<(usize, usize, f64)>,
 }
 
 impl TokenCounts {
@@ -429,7 +432,10 @@ impl TokenCounts {
         for (i, (p, &claimed)) in check.positions.iter().zip(output).enumerate() {
             if p.drawn == claimed {
                 counts.choice += 1;
-            } else if p.margin <= tolerance {
+                continue;
+            }
+            counts.misses.push((i, p.rank, p.margin));
+            if p.margin <= tolerance {
                 counts.near_ties += 1;
                 counts.near_tie_margin = counts.near_tie_margin.max(p.margin);
                 counts.near_tie_rank = counts.near_tie_rank.max(p.rank);
@@ -613,6 +619,7 @@ mod tests {
                 first_failure: Some(2),
                 near_tie_margin: 0.05,
                 near_tie_rank: 1,
+                misses: vec![(1, 1, 0.05), (2, 7, 0.3), (3, 0, 0.0)],
             }
         );
         let strong = Tolerance::new(Dtype::Q8, false);

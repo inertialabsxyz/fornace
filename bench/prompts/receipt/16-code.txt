@@ -1,0 +1,11 @@
+// Time one ggml Q8_0 and Q4_0 matmul on Metal, at the decode shapes of
+// Qwen2.5-0.5B and 1.5B.
+//
+// This is the llama.cpp half of the Candle op timer
+// (`crates/fornace-engine/tests/matmul_op_cost.rs`). It uses the same
+// shapes, modes, and sample rules, and writes the same CSV columns:
+//
+// - `ggml_mul_mat(w, x)` with w `[K, N]` (Q8_0 or Q4_0) and x `[K, M]` F32,
+//   as in a llama.cpp decode step.
+// - `hot`: the same weights for each op, as `test-backend-ops perf` does.
+//   `cold`: a ring of copies of the

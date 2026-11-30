@@ -1,0 +1,15 @@
+{
+            models = argv[i + 1];
+        } else if (!strcmp(argv[i], "--ops")) {
+            ops = argv[i + 1];
+        } else if (!strcmp(argv[i], "--formats")) {
+            formats = argv[i + 1];
+        } else if (!strcmp(argv[i], "--rows")) {
+            rows = argv[i + 1];
+        } else if (!strcmp(argv[i], "--modes")) {
+            modes = argv[i + 1];
+        } else if (!strcmp(argv[i], "--out")) {
+            out = fopen(argv[i + 1], "w");
+        }
+    }
+    auto emit = [&](const char *line) {

@@ -19,6 +19,15 @@ Two more prompts test speculative decoding on other kinds of text:
 | `code-512.txt` | 512 | The start of `crates/fornace-engine/src/cache.rs` in this repository, at commit `4170ca0` (MIT licence). New code, so no model has it from training |
 | `alice-de-512.txt` | 512 | The start of chapter 1 of *Alice's Abenteuer im Wunderland*, the German translation by Antonie Zimmermann, from Project Gutenberg eBook #19778 (https://www.gutenberg.org/ebooks/19778). Public domain. The header, the licence, and the front matter are removed |
 
+The files in `receipt/` are 20 prompts of about 500 characters for the
+re-run and token check runs in `bench/runs/receipt/`:
+
+| Files | Source |
+|---|---|
+| `00-alice.txt` to `11-alice.txt` | Twelve parts of `alice-4096.txt` after the text of `alice-512.txt` |
+| `12-readme.txt` to `15-readme.txt` | Four parts of `bench/README.md` at commit `85b92b9` |
+| `16-code.txt` to `19-code.txt` | Four parts of `bench/ref/ggml_matmul_cost.cpp` at commit `85b92b9` |
+
 **How the language was chosen.** A draft must be weak at the language,
 so the brief takes the language with the largest gap in perplexity
 between the draft (Qwen2.5-0.5B) and the target (Qwen2.5-1.5B). The

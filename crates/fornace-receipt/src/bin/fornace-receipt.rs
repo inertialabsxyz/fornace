@@ -140,7 +140,8 @@ struct GenerateArgs {
     #[arg(long, value_name = "FILE")]
     software_key: Option<PathBuf>,
     /// Generations before the recorded one, without a receipt. The first
-    /// generation on Metal compiles the kernels.
+    /// generation on Metal compiles the kernels. `warmup_same` in --costs
+    /// counts the ones with the same tokens.
     #[arg(long, value_name = "N", default_value_t = 0)]
     warmup: usize,
     /// Append one CSV row of the costs of the receipt to this file.
@@ -297,7 +298,7 @@ fn verify_command(args: VerifyArgs) -> anyhow::Result<bool> {
             serde_json::json!({
                 "choice": t.choice, "near_ties": t.near_ties, "failures": t.failures,
                 "first_failure": t.first_failure, "near_tie_margin": t.near_tie_margin,
-                "near_tie_rank": t.near_tie_rank,
+                "near_tie_rank": t.near_tie_rank, "misses": t.misses,
             })
         });
         let line = serde_json::json!({
@@ -410,12 +411,15 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
             engine.generate_tokens(&vec![prompt_tokens.clone(); config.batch])
         }
     };
+    let mut warmups = Vec::new();
     for _ in 0..args.warmup {
-        run(&mut engine)?;
+        warmups.push(run(&mut engine)?.tokens);
     }
     let start = Instant::now();
     let report = run(&mut engine)?;
     let generate_ms = ms(start);
+
+    let warmup_same = warmups.iter().filter(|t| **t == report.tokens).count();
 
     let json = serde_json::to_string_pretty(&report)?;
     std::fs::write(&args.out, json).with_context(|| format!("write {}", args.out.display()))?;
@@ -465,6 +469,7 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
         ("device", args.device.to_string()),
         ("batch", report.batch.to_string()),
         ("warmup", args.warmup.to_string()),
+        ("warmup_same", warmup_same.to_string()),
         ("prompt_tokens", prompt_tokens.len().to_string()),
         ("generated_tokens", report.generated_tokens.to_string()),
         ("load_ms", format!("{load_ms:.1}")),

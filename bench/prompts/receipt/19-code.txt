@@ -1,0 +1,12 @@
+s.op, (long long)s.n, (long long)s.k, s.calls,
+                                 type == GGML_TYPE_Q8_0 ? "q8_0" : "q4_0", mode, m, per_sample, med,
+                                 at(0.1), at(0.9), nbytes, roof, roof / med * 100.0);
+                        emit(line);
+                        ggml_backend_buffer_free(buf_c);
+                        ggml_free(ctx_c);
+                    }
+                }
+                ggml_backend_buffer_free(buf_w);
+                ggml_free(ctx_w);
+            }
+        }
