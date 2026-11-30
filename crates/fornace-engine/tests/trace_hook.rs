@@ -177,7 +177,7 @@ fn residuals(engine: &mut Engine, config: &LoadConfig) -> (Vec<Vec<f32>>, usize)
 fn one_layer_gives_the_next_residual_stream() {
     for &attention in ATTENTIONS {
         for kv_cache in [KvCacheKind::default(), KvCacheKind::Paged] {
-            for dtype in [Dtype::F16, Dtype::Q8] {
+            for dtype in [Dtype::F16, Dtype::Q8, Dtype::Q4] {
                 let Some((mut engine, config)) = engine_with(attention, dtype, kv_cache) else {
                     return;
                 };
@@ -216,4 +216,56 @@ fn a_changed_input_changes_the_output_of_the_layer() {
     changed[7] += 1.0;
     let out = engine.run_layer(3, &changed, hidden).unwrap();
     assert_ne!(out, streams[4]);
+}
+
+#[test]
+fn the_ends_of_the_trace_give_the_same_bits() {
+    for &attention in ATTENTIONS {
+        for dtype in [Dtype::F16, Dtype::Q8, Dtype::Q4] {
+            let Some((mut engine, config)) = engine_with(attention, dtype, KvCacheKind::default())
+            else {
+                return;
+            };
+            let options = GenerateOptions::from(&config);
+            let prompt = engine.tokenize(PROMPT).unwrap();
+            let output = generate(&mut engine, &options);
+            let mut record = Record::default();
+            engine
+                .check_tokens_with_hook(&prompt, &output, &options, &mut record)
+                .unwrap();
+            let ids = [&prompt[..], &output].concat();
+            let hidden = record.stages[0].2;
+            assert!(engine.embed(&ids).unwrap() == record.stages[0].1, "{dtype}");
+            let mut other = ids.clone();
+            other[3] += 1;
+            assert!(engine.embed(&other).unwrap() != record.stages[0].1);
+
+            // The output rows, and a few rows that are not neighbours.
+            let n = record.stages.len();
+            let (last, norm) = (&record.stages[n - 2].1, &record.stages[n - 1].1);
+            let rows: Vec<usize> = (0..=output.len()).collect();
+            let first = prompt.len() - 1;
+            for pick in [&rows[..], &[1, 5, 6, 20]] {
+                let mut values = Vec::new();
+                for &i in pick {
+                    values.extend_from_slice(&last[(first + i) * hidden..(first + i + 1) * hidden]);
+                }
+                let out = engine.output(&values, hidden).unwrap();
+                assert_eq!(out.len(), pick.len());
+                for (o, &i) in out.iter().zip(pick) {
+                    let p = first + i;
+                    assert!(o.norm == norm[p * hidden..(p + 1) * hidden], "{dtype} {i}");
+                    assert!(o.logits == record.logits[i].1, "{dtype} {i}");
+                }
+            }
+            assert!(matches!(
+                engine.output(&last[1..], hidden),
+                Err(Error::HiddenShape { .. })
+            ));
+            assert!(matches!(
+                engine.embed(&[u32::MAX]),
+                Err(Error::TokenOutsideVocab { .. })
+            ));
+        }
+    }
 }

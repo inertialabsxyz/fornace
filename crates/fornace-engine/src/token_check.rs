@@ -56,6 +56,15 @@ pub trait TraceHook {
     fn on_logits(&mut self, index: usize, logits: &[f32]);
 }
 
+/// One row of [`Engine::output`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowOutput {
+    /// The output of the last norm.
+    pub norm: Vec<f32>,
+    /// The logits, before the repeat penalty.
+    pub logits: Vec<f32>,
+}
+
 impl Engine {
     /// Runs one prefill of `prompt` and `output`, and gives the choice of
     /// the sampler of `options` at each position of `output`. The sampler
@@ -97,20 +106,59 @@ impl Engine {
         if layer >= layers {
             return Err(Error::LayerOutsideModel { layer, layers });
         }
+        let xs = self.hidden_tensor(values, hidden)?;
+        let seq = values.len() / hidden;
+        self.reset_kv_cache(1, 0, seq);
+        let out = self.model.run_layer(layer, &xs)?;
+        let out = out.to_dtype(DType::F32)?.flatten_all()?.to_vec1()?;
+        // The other layers have no positions.
+        self.reset_kv_cache(1, 0, seq);
+        Ok(out)
+    }
+
+    /// The embedding of `ids`, `[seq, hidden]`, row by row: `Residual(0)` of
+    /// a trace of these tokens.
+    pub fn embed(&self, ids: &[u32]) -> Result<Vec<f32>> {
+        if let Some(&id) = ids.iter().find(|&&id| id as usize >= self.vocab_size) {
+            return Err(Error::TokenOutsideVocab {
+                id,
+                vocab: self.vocab_size,
+            });
+        }
+        let input = Tensor::new(ids, &self.device)?.unsqueeze(0)?;
+        let xs = self.model.embed(&input)?.to_dtype(DType::F32)?;
+        Ok(xs.flatten_all()?.to_vec1()?)
+    }
+
+    /// The output of the last norm, and the logits, for rows of the last
+    /// residual stream. `values` is `[rows, hidden]`, row by row. The rows
+    /// do not need to be neighbours: each row gives its own output.
+    pub fn output(&self, values: &[f32], hidden: usize) -> Result<Vec<RowOutput>> {
+        let xs = self.hidden_tensor(values, hidden)?;
+        let norm = self.model.last_norm(&xs)?.squeeze(0)?;
+        // One row for each `lm_head` call, as in `check`.
+        (0..values.len() / hidden)
+            .map(|i| {
+                let row = norm.narrow(0, i, 1)?;
+                let logits = self.model.lm_head(&row)?.to_dtype(DType::F32)?;
+                Ok(RowOutput {
+                    norm: row.to_dtype(DType::F32)?.flatten_all()?.to_vec1()?,
+                    logits: logits.flatten_all()?.to_vec1()?,
+                })
+            })
+            .collect()
+    }
+
+    /// `values` as `[1, rows, hidden]`.
+    fn hidden_tensor(&self, values: &[f32], hidden: usize) -> Result<Tensor> {
         if hidden == 0 || values.is_empty() || !values.len().is_multiple_of(hidden) {
             return Err(Error::HiddenShape {
                 values: values.len(),
                 hidden,
             });
         }
-        let seq = values.len() / hidden;
-        self.reset_kv_cache(1, 0, seq);
-        let xs = Tensor::from_slice(values, (1, seq, hidden), &self.device)?;
-        let out = self.model.run_layer(layer, &xs)?;
-        let out = out.to_dtype(DType::F32)?.flatten_all()?.to_vec1()?;
-        // The other layers have no positions.
-        self.reset_kv_cache(1, 0, seq);
-        Ok(out)
+        let rows = values.len() / hidden;
+        Ok(Tensor::from_slice(values, (1, rows, hidden), &self.device)?)
     }
 
     fn check(
