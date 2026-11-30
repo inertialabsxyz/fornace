@@ -950,6 +950,16 @@ impl Model {
         self.layers[layer].forward(&xs, attention_mask.as_ref(), 0, paged.as_ref())
     }
 
+    /// The embedding of `input_ids`, `[batch, seq]`: the input of layer 0.
+    pub fn embed(&self, input_ids: &Tensor) -> Result<Tensor> {
+        self.embed_tokens.forward(input_ids)
+    }
+
+    /// Applies the last norm to the output of the last layer.
+    pub fn last_norm(&self, xs: &Tensor) -> Result<Tensor> {
+        xs.to_dtype(self.dtype)?.apply(&self.norm)
+    }
+
     /// The number of layers.
     pub fn num_layers(&self) -> usize {
         self.layers.len()
@@ -1118,6 +1128,16 @@ impl ModelForCausalLM {
     /// See [`Model::run_layer`].
     pub fn run_layer(&mut self, layer: usize, xs: &Tensor) -> Result<Tensor> {
         self.base_model.run_layer(layer, xs)
+    }
+
+    /// See [`Model::embed`].
+    pub fn embed(&self, input_ids: &Tensor) -> Result<Tensor> {
+        self.base_model.embed(input_ids)
+    }
+
+    /// See [`Model::last_norm`].
+    pub fn last_norm(&self, xs: &Tensor) -> Result<Tensor> {
+        self.base_model.last_norm(xs)
     }
 
     /// See [`Model::num_layers`].
