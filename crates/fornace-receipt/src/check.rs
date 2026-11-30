@@ -13,6 +13,8 @@ use fornace_engine::{Dtype, Engine, GenerateOptions, LoadConfig};
 
 use crate::engine::{CANDLE_REV, REPEAT_LAST_N, model_files};
 use crate::manifest::hash_file;
+use crate::spot::{PairResult, ROW_TOLERANCE, Spot, pairs};
+use crate::trace::{Commitment, Trace};
 use crate::{Manifest, PublicKey, Settings, SocketCheck, request_hash, response_hash, verify};
 
 /// The result of one check.
@@ -66,6 +68,12 @@ pub struct Inputs {
     pub token_check: bool,
     /// Load the model and generate again.
     pub rerun: bool,
+    /// The trace file of the signer, which the spot check opens.
+    pub trace: Option<PathBuf>,
+    /// The random pairs of the spot check.
+    pub spot_checks: usize,
+    /// The seed of the pairs. A fresh one by default.
+    pub spot_seed: Option<[u8; 32]>,
 }
 
 /// The results of [`verify_all`].
@@ -73,6 +81,8 @@ pub struct Inputs {
 pub struct Outcome {
     pub checks: Vec<Check>,
     pub tokens: Option<TokenCounts>,
+    /// The pairs of the spot check.
+    pub spots: Vec<PairResult>,
     /// The time to load the model, if a check needs it.
     pub load_ms: Option<f64>,
     pub prompt_tokens: Option<usize>,
@@ -200,6 +210,7 @@ pub fn verify_all(inputs: &Inputs) -> anyhow::Result<Outcome> {
                     );
                     out.add("token check", start, not_checked("no model"));
                     out.add("end of output", start, not_checked("no model"));
+                    out.add("spot check", start, not_checked("no model"));
                     out.add("re-run", start, not_checked("cannot re-run: no model"));
                     return Ok(out);
                 }
@@ -234,6 +245,7 @@ pub fn verify_all(inputs: &Inputs) -> anyhow::Result<Outcome> {
         let now = Instant::now();
         out.add("token check", now, not_checked(reason));
         out.add("end of output", now, not_checked(reason));
+        out.add("spot check", now, not_checked(reason));
         out.add(
             "re-run",
             now,
@@ -266,6 +278,18 @@ pub fn verify_all(inputs: &Inputs) -> anyhow::Result<Outcome> {
     }
 
     let start = Instant::now();
+    let tolerance = Tolerance::new(engine.effective_dtype(), options.temperature.is_some());
+    let (result, spots) = match (&receipt.trace, &inputs.trace) {
+        (None, _) => (not_checked("the receipt has no trace"), Vec::new()),
+        (_, None) => (not_checked("no trace file"), Vec::new()),
+        (Some(commitment), Some(path)) => spot_check(
+            engine, config, inputs, path, commitment, prompt, output, settings, tolerance,
+        )?,
+    };
+    out.add("spot check", start, result);
+    out.spots = spots;
+
+    let start = Instant::now();
     let result = if !inputs.rerun {
         not_checked("not requested")
     } else {
@@ -284,6 +308,115 @@ pub fn verify_all(inputs: &Inputs) -> anyhow::Result<Outcome> {
     };
     out.add("re-run", start, result);
     Ok(out)
+}
+
+/// The layers and the hidden size in `config.json`. The manifest has the
+/// hash of this file.
+fn model_shape(dir: &Path) -> anyhow::Result<(u64, u64)> {
+    let path = dir.join("config.json");
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let field = |name: &str| {
+        json[name]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("{} has no {name}", path.display()))
+    };
+    Ok((field("num_hidden_layers")?, field("hidden_size")?))
+}
+
+/// The tokens of one block that can fail in a true BF16 output.
+const WEAK_BLOCK_FAILURES: usize = 1;
+
+/// Checks random pairs of a committed trace. The signer's trace file acts as
+/// the signer: only its openings count.
+#[allow(clippy::too_many_arguments)] // The parts of one receipt and its inputs.
+fn spot_check(
+    engine: &mut Engine,
+    config: &LoadConfig,
+    inputs: &Inputs,
+    path: &Path,
+    commitment: &Commitment,
+    prompt: &[u32],
+    output: &[u32],
+    settings: &Settings,
+    tolerance: Tolerance,
+) -> anyhow::Result<((Status, String), Vec<PairResult>)> {
+    let no_spots = |result| Ok((result, Vec::new()));
+    if inputs.spot_checks == 0 {
+        return no_spots(not_checked("no pairs requested"));
+    }
+    if settings.batch != 1 {
+        return no_spots(not_checked("a trace is for batch 1"));
+    }
+    let positions = (prompt.len() + output.len()) as u64;
+    if positions > MAX_POSITIONS || output.is_empty() || prompt.is_empty() {
+        return no_spots(fail("an empty or too long sequence"));
+    }
+    // A trace with fewer layers could pass each pair.
+    let (layers, hidden) = model_shape(&config.model_dir)?;
+    let shape = (commitment.stages, commitment.positions, commitment.hidden);
+    if shape != (layers + 2, positions, hidden) {
+        return no_spots(fail(
+            "the trace has not the shape of the model and the tokens",
+        ));
+    }
+    let file = std::fs::File::open(path)?;
+    let trace = match Trace::read(std::io::BufReader::new(file), commitment) {
+        Ok(trace) => trace,
+        Err(e) => return no_spots(fail(format!("trace file: {e}"))),
+    };
+    let tree = trace.commit();
+    let seed = match inputs.spot_seed {
+        Some(seed) => seed,
+        None => {
+            let mut seed = [0u8; 32];
+            getrandom::fill(&mut seed)?;
+            seed
+        }
+    };
+    let spot = Spot {
+        trace: &trace,
+        tree: &tree,
+        commitment,
+        prompt,
+        output,
+        settings,
+        tolerance,
+    };
+    let mut spots = Vec::new();
+    for pair in pairs(&seed, inputs.spot_checks, commitment) {
+        spots.push(spot.check(engine, pair)?);
+    }
+    let n = spots.len();
+    let tokens: usize = spots.iter().map(|s| s.tokens).sum();
+    let token_failures: usize = spots.iter().map(|s| s.token_failures).sum();
+    let error = spots.iter().map(|s| s.error).fold(0.0, f64::max);
+    let budget = if tolerance.weak {
+        WEAK_BLOCK_FAILURES
+    } else {
+        0
+    };
+    let bad = |s: &&PairResult| s.error > ROW_TOLERANCE || s.token_failures > budget;
+    let result = if let Some(s) = spots.iter().find(bad) {
+        fail(format!(
+            "stage {} position {}: row error {:.2e}, {} token failures ({} of {n} pairs fail)",
+            s.pair.stage,
+            s.pair.position,
+            s.error,
+            s.token_failures,
+            spots.iter().filter(bad).count()
+        ))
+    } else {
+        let detail = format!(
+            "{n} pairs, largest row error {error:.1e}, {tokens} tokens checked, {token_failures} failures"
+        );
+        // Seeded sampling has no token check here.
+        if token_failures > 0 {
+            (Status::Weak, detail)
+        } else {
+            pass(detail)
+        }
+    };
+    Ok((result, spots))
 }
 
 /// Compares the manifest with the files that the engine loads for `config`.

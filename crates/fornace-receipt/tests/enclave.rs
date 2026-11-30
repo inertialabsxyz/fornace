@@ -46,6 +46,7 @@ fn receipt() -> Receipt {
             counts: 120,
             max_open: 0,
         },
+        trace: None,
     }
 }
 

@@ -17,6 +17,8 @@ pub mod manifest;
 pub mod receipt;
 pub mod signer;
 pub mod sockets;
+pub mod spot;
+pub mod trace;
 pub mod verify;
 
 #[cfg(target_os = "macos")]

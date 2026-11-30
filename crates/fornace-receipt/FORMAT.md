@@ -1,4 +1,4 @@
-# Fornace receipt format, version 2
+# Fornace receipt format, version 3
 
 A receipt is a signed statement about one generation. It names the model
 files, the engine binary, the settings, the prompt tokens, and the output
@@ -40,7 +40,7 @@ The other text keys are Fornace claims.
 |---|---|---|---|---|
 | 6 | `iat` | uint | CWT | Seconds since the Unix epoch, from the clock of the device |
 | 10 | `eat_nonce` | bstr, 16 bytes | EAT | A fresh random value |
-| 265 | `eat_profile` | tstr | EAT | `tag:inertialabs.xyz,2026:fornace-receipt-2` |
+| 265 | `eat_profile` | tstr | EAT | `tag:inertialabs.xyz,2026:fornace-receipt-3` |
 | `"model_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the deterministic CBOR of `model_manifest` |
 | `"model_hash_scheme"` | | tstr | AIR | `fornace-manifest-1` |
 | `"model_manifest"` | | array | Fornace | One entry for each model file (below) |
@@ -49,6 +49,7 @@ The other text keys are Fornace claims.
 | `"request_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the prompt tokens and the settings (below) |
 | `"response_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the output tokens (below) |
 | `"sockets"` | | map | Fornace | The open sockets during the generation (below) |
+| `"trace"` | | map or null | Fornace | The commitment of the trace of the generation (below) |
 | `"device_key"` | | bstr, 65 bytes | Fornace | The public key: an uncompressed SEC1 point (`0x04`, `x`, `y`) |
 
 ### `model_manifest`
@@ -122,6 +123,33 @@ from its parent. The count does not see:
 
 The engine states this about itself. A changed engine can write any value.
 
+### `trace`
+
+A map, or `null` if the signer made no trace:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `stages` | uint | The number of stages: the layers of the model, plus 2 |
+| `positions` | uint | The prompt tokens and the output tokens |
+| `hidden` | uint | The hidden size of the model |
+| `root` | bstr, 32 bytes | The root of a Merkle tree over the trace |
+
+The trace is the hidden states of one teacher-forced prefill of the prompt
+and the output, made after the generation. Stage 0 is the embedding. Stage
+`i` is the residual stream after layer `i`. The last stage is the output of
+the last norm. It holds no logits. Each value is a 32-bit float,
+little-endian. `generate --trace` writes it to a file (the bytes
+`fornace-trace-1` and a newline, then `stages`, `positions`, and `hidden` as
+32-bit unsigned integers, then the stages).
+
+A leaf is 16 positions of one stage (the last leaf of a stage can have
+fewer). Leaf hash: SHA-256 of `0x00`, the stage and the block number as
+32-bit unsigned integers, and the values. Node hash: SHA-256 of `0x01`, the
+left hash, and the right hash. The last node of an odd level goes up
+unchanged. The leaves are in the order of the stages, then of the blocks.
+
+The trace shows the prompt: stage 0 gives each token.
+
 ### The token hashes
 
 A token sequence is encoded as the bytes of each token ID, as a 32-bit
@@ -160,6 +188,7 @@ These checks need only the receipt. `fornace-receipt verify` does more:
 | `request hash` | The prompt | The receipt is for these prompt tokens and settings |
 | `token check` | All of the above, except the keys and the binary | The sampler of the verifier draws each output token, or the margin is in a tolerance |
 | `end of output` | As `token check` | The output has `max_new_tokens` tokens, or the sampler draws the end-of-sequence token after it |
+| `spot check` | As `token check`, and the trace | Random parts of the committed trace agree with the model and the tokens |
 | `re-run` | As `token check` | The verifier generates the same tokens |
 
 A check without its inputs is "not checked". It is not a pass.
@@ -198,12 +227,40 @@ What it does not show:
 - A batch is checked as one row. A re-run repeats the batch.
 - The checks do not cover a chat template. The prompt must hold it already.
 
+### The spot check
+
+`verify --trace FILE --spot-checks N` selects N random pairs of a stage and a
+position, with repeats. For each pair it opens the input of the stage, from
+position 0 to the block of the pair, and computes the stage with the engine:
+
+- stage 0: the embedding of the claimed tokens;
+- a layer: from the residual stream before it. K and V come from that stream;
+- the output: the last norm, and for greedy sampling, the logits and the
+  choice of each claimed token in the block.
+
+It compares the block of 16 positions. A row fails if its relative error (L2)
+is more than 1e-5. A token fails as in the token check. A BF16 block can have
+one token failure, which is "weak". The shape of the trace must be the shape
+of `config.json` and of the tokens.
+
+What it does not show:
+
+- A pair finds only an error in its own block. A trace with one changed layer
+  passes each pair that does not select it.
+- The signer selects the settings and the tokens. A true trace of the named
+  model over any tokens passes each stage but the output.
+- Seeded sampling has no token check at the output.
+- The trace comes after the generation. It does not show that the generation
+  used it, or where the trace was made.
+- The verifier here reads the whole trace file. It uses only the openings.
+
 ## Versions
 
 | Profile | Change |
 |---|---|
 | `fornace-receipt-1` | The first version. The verifier no longer reads it |
-| `fornace-receipt-2` | Adds `sockets` |
+| `fornace-receipt-2` | Adds `sockets`. The verifier no longer reads it |
+| `fornace-receipt-3` | Adds `trace` |
 
 ## Field names in other formats
 

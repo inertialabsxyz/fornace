@@ -4,11 +4,12 @@ use ciborium::Value;
 use sha2::{Digest, Sha256};
 
 use crate::manifest::{MODEL_HASH_SCHEME, Manifest};
+use crate::trace::Commitment;
 use crate::{Hash, PublicKey, SocketCheck, cbor};
 
 /// The `eat_profile` of this format (EAT, RFC 9711). A new version of
 /// `FORMAT.md` gets a new profile.
-pub const PROFILE: &str = "tag:inertialabs.xyz,2026:fornace-receipt-2";
+pub const PROFILE: &str = "tag:inertialabs.xyz,2026:fornace-receipt-3";
 
 /// The length of `eat_nonce` in bytes. EAT permits 8 to 64.
 pub const NONCE_LEN: usize = 16;
@@ -60,6 +61,8 @@ pub struct Receipt {
     /// See [`response_hash`].
     pub response_hash: Hash,
     pub sockets: SocketCheck,
+    /// The trace of the generation, if the signer made one.
+    pub trace: Option<Commitment>,
 }
 
 /// SHA-256 of the token IDs, each as 4 bytes little-endian, in order.
@@ -92,6 +95,15 @@ fn bytes(b: &[u8]) -> Value {
 
 fn int_key(k: i64) -> Value {
     Value::Integer(k.into())
+}
+
+fn trace_value(c: Commitment) -> Value {
+    Value::Map(vec![
+        (text("stages"), uint(c.stages)),
+        (text("positions"), uint(c.positions)),
+        (text("hidden"), uint(c.hidden)),
+        (text("root"), bytes(&c.root)),
+    ])
 }
 
 impl Settings {
@@ -174,6 +186,7 @@ impl Receipt {
                     (text("max_open"), uint(self.sockets.max_open)),
                 ]),
             ),
+            (text("trace"), self.trace.map_or(Value::Null, trace_value)),
             (text("device_key"), bytes(device_key)),
         ]))
     }
@@ -200,6 +213,18 @@ impl Receipt {
             sockets: SocketCheck {
                 counts: sockets.uint("counts")?,
                 max_open: sockets.uint("max_open")?,
+            },
+            trace: match m.get("trace")? {
+                Value::Null => None,
+                v => {
+                    let t = Fields::new(v, "trace")?;
+                    Some(Commitment {
+                        stages: t.uint("stages")?,
+                        positions: t.uint("positions")?,
+                        hidden: t.uint("hidden")?,
+                        root: t.hash("root")?,
+                    })
+                }
             },
         };
         Ok(Decoded {
@@ -344,6 +369,7 @@ pub(crate) mod tests {
                 counts: 120,
                 max_open: 0,
             },
+            trace: None,
         }
     }
 
@@ -369,6 +395,12 @@ pub(crate) mod tests {
         r.settings.temperature = Some(0.7);
         r.settings.kv_capacity = Some(4096);
         r.settings.chat_template = None;
+        r.trace = Some(Commitment {
+            stages: 26,
+            positions: 40,
+            hidden: 896,
+            root: [8; 32],
+        });
         let decoded = Receipt::decode(&r.encode(&[5; 65])).unwrap();
         assert_eq!(decoded.receipt, r);
     }

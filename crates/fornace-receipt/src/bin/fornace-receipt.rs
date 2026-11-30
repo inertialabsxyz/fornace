@@ -16,6 +16,7 @@ use fornace_engine::{
 use fornace_receipt::check::{Inputs, verify_all};
 use fornace_receipt::manifest::{FileStamps, hash_file};
 use fornace_receipt::sockets::Monitor;
+use fornace_receipt::trace::Trace;
 use fornace_receipt::{
     Manifest, NONCE_LEN, PublicKey, Receipt, Signer, SoftwareSigner, engine, request_hash,
     response_hash, sign,
@@ -47,7 +48,7 @@ enum Command {
     Generate(Box<GenerateArgs>),
     /// Check a receipt. The exit code is 1 if a check fails. A check that
     /// is not done is not a pass.
-    Verify(VerifyArgs),
+    Verify(Box<VerifyArgs>),
 }
 
 #[derive(Args)]
@@ -84,6 +85,12 @@ struct VerifyArgs {
     /// --output.
     #[arg(long, requires_all = ["model", "output"])]
     rerun: bool,
+    /// The trace file of `generate --trace`.
+    #[arg(long, value_name = "FILE", requires_all = ["model", "output"])]
+    trace: Option<PathBuf>,
+    /// Check this number of random pairs of the trace.
+    #[arg(long, value_name = "N", default_value_t = 0, requires = "trace")]
+    spot_checks: usize,
     /// Append one JSON line of the results to this file.
     #[arg(long, value_name = "FILE")]
     json: Option<PathBuf>,
@@ -145,6 +152,10 @@ struct GenerateArgs {
     /// counts the ones with the same tokens.
     #[arg(long, value_name = "N", default_value_t = 0)]
     warmup: usize,
+    /// Write the trace of the generation to this file, and put its root in
+    /// the receipt. Needs --batch 1. The trace shows the prompt.
+    #[arg(long, value_name = "FILE")]
+    trace: Option<PathBuf>,
     /// Append one CSV row of the costs of the receipt to this file.
     #[arg(long, value_name = "FILE")]
     costs: Option<PathBuf>,
@@ -154,7 +165,7 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Key { key } => key_command(key.unwrap_or_else(fornace_receipt::default_key_path)),
         Command::Generate(args) => generate(*args),
-        Command::Verify(args) => match verify_command(args) {
+        Command::Verify(args) => match verify_command(*args) {
             Ok(true) => return ExitCode::FAILURE,
             other => other.map(drop),
         },
@@ -253,8 +264,8 @@ fn verify_command(args: VerifyArgs) -> anyhow::Result<bool> {
             Some(row.with_context(|| format!("row {} of {rows}", args.row))?)
         }
     };
-    if (args.token_check || args.rerun) && prompt.is_none() {
-        bail!("--token-check and --rerun need --prompt or --prompt-file");
+    if (args.token_check || args.rerun || args.spot_checks > 0) && prompt.is_none() {
+        bail!("--token-check, --rerun, and --spot-checks need --prompt or --prompt-file");
     }
     let inputs = Inputs {
         receipt: read(&args.receipt)?,
@@ -266,6 +277,9 @@ fn verify_command(args: VerifyArgs) -> anyhow::Result<bool> {
         row: args.row,
         token_check: args.token_check,
         rerun: args.rerun,
+        trace: args.trace.clone(),
+        spot_checks: args.spot_checks,
+        spot_seed: None,
     };
     let outcome = verify_all(&inputs)?;
     for c in &outcome.checks {
@@ -304,6 +318,11 @@ fn verify_command(args: VerifyArgs) -> anyhow::Result<bool> {
         });
         let line = serde_json::json!({
             "receipt": args.receipt, "model": args.model, "checks": checks, "tokens": tokens,
+            "spots": outcome.spots.iter().map(|s| serde_json::json!({
+                "stage": s.pair.stage, "position": s.pair.position, "bytes": s.bytes,
+                "error": s.error, "tokens": s.tokens, "token_failures": s.token_failures,
+                "ms": s.ms,
+            })).collect::<Vec<_>>(),
             "load_ms": outcome.load_ms, "prompt_tokens": outcome.prompt_tokens,
         });
         let mut file = std::fs::OpenOptions::new()
@@ -343,6 +362,9 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
     };
     if args.temperature.is_some() && args.batch.get() != 1 {
         bail!("--temperature needs --batch 1");
+    }
+    if args.trace.is_some() && args.batch.get() != 1 {
+        bail!("--trace needs --batch 1");
     }
     let signer = match &args.software_key {
         Some(path) => software_signer(path)?,
@@ -435,6 +457,24 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
     }
     let model_check_ms = ms(start);
 
+    let (mut trace_ms, mut commit_ms, mut trace_bytes) = (0.0, 0.0, 0);
+    let mut commitment = None;
+    if let Some(path) = &args.trace {
+        let start = Instant::now();
+        let trace = Trace::record(&mut engine, &prompt_tokens, &report.tokens[0], &options)?;
+        trace_ms = ms(start);
+        let start = Instant::now();
+        commitment = Some(trace.commitment(&trace.commit()));
+        commit_ms = ms(start);
+        let file = std::fs::File::create(path)
+            .and_then(|file| {
+                trace.write(std::io::BufWriter::new(&file))?;
+                file.metadata()
+            })
+            .with_context(|| format!("write {}", path.display()))?;
+        trace_bytes = file.len();
+    }
+
     let issued_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let (mut request_hash_ms, mut response_hash_ms, mut sign_ms) = (0.0, 0.0, 0.0);
     let mut receipt_bytes = 0;
@@ -456,6 +496,7 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
             request_hash: request,
             response_hash: response,
             sockets,
+            trace: commitment,
         };
         let start = Instant::now();
         let message = sign(&receipt, signer.as_ref())?;
@@ -482,6 +523,9 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
         ("model_hash_ms", format!("{model_hash_ms:.1}")),
         ("model_check_ms", format!("{model_check_ms:.4}")),
         ("socket_counts", sockets.counts.to_string()),
+        ("trace_ms", format!("{trace_ms:.1}")),
+        ("commit_ms", format!("{commit_ms:.1}")),
+        ("trace_bytes", trace_bytes.to_string()),
         ("sockets_open", sockets.max_open.to_string()),
         ("engine_bytes", engine_bytes.to_string()),
         ("engine_hash_ms", format!("{engine_hash_ms:.2}")),
