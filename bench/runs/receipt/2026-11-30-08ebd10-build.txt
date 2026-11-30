@@ -1,0 +1,35 @@
+Clean builds of the commit 08ebd10: cargo build --locked --release
+-p fornace-receipt --features metal. SHA-256 of the fornace-receipt binary
+(first 16 digits). Each build is from `git archive`, in an empty directory.
+
+Machine: Apple M4 Pro, macOS 27.2 SDK, Apple clang 21.0.0, rustc 1.98.1.
+One machine and one Xcode. A second machine was not tested.
+
+Default flags
+  a1  directory a                                  b47d87efe01ef131
+  a2  directory a again                            b47d87efe01ef131
+  b1  another directory                            b47d87efe01ef131
+  j1  directory a, 3 jobs                          b47d87efe01ef131
+      the repository, new target directory         b47d87efe01ef131
+      the repository, target directory in use      b325a3ca1762f094
+  c1  directory a, another Cargo home              e4bb2893fdb8e063
+  o1  another directory, Cargo home, Rust toolchain
+      path, and HOME                               385659ac75b3e431
+
+With --remap-path-prefix for the Cargo home, the Rust toolchain, and the
+directory
+  r1  directory a, normal homes                    5c7d0a43da159c4a
+  r3  another directory, homes, and toolchain path 1893b70b3ce109f5
+  r4  directory a, other homes                     1893b70b3ce109f5
+      r1 and r3 differ in 48 bytes: the UUID (16) and the signature's hash of
+      its page (32). Only the Rust toolchain path moves the UUID.
+
+Remap and one linker flag, r1 and r3 again
+  -Wl,-reproducible                                48 bytes differ
+  -Wl,-no_uuid                                     build fails: dyld needs a UUID
+  -Wl,-S                                           b04057f4d673c813, equal
+  -Wl,-oso_prefix,<Rust toolchain>/                0db2b28c1f701518, equal
+
+Cause of the "target directory in use" hash: the C objects of onig_sys and
+esaxx_rs have SDK 26.5, from an older macOS. The new ones have 27.2. 26 of
+201 rlibs differ. Not checked: if the C objects are the only cause.
