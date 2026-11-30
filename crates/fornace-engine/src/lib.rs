@@ -15,6 +15,7 @@ pub mod quantize;
 mod sampler;
 pub mod spec;
 pub mod stream;
+pub mod token_check;
 mod trace;
 
 use std::ops::ControlFlow;
@@ -106,6 +107,12 @@ pub enum Error {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("a token check needs at least one prompt token and one output token")]
+    EmptyTokenCheck,
+    #[error("token {id} is outside the vocabulary of {vocab} tokens")]
+    TokenOutsideVocab { id: u32, vocab: usize },
+    #[error("the sampler drew token {sampler}, and the copy of its draw gave {copy}")]
+    DrawMismatch { sampler: u32, copy: u32 },
     #[error("candle")]
     Candle(#[from] candle_core::Error),
 }
@@ -381,6 +388,7 @@ pub struct Engine {
     tokenizer: Tokenizer,
     device: Device,
     weights: Dtype,
+    vocab_size: usize,
     /// The draft model and the format of its weights, if
     /// `LoadConfig::draft` is set.
     draft: Option<(ModelForCausalLM, Dtype)>,
@@ -469,6 +477,7 @@ impl Engine {
             tokenizer,
             device,
             weights,
+            vocab_size: config.vocab_size,
             draft,
             load_config: load_config.clone(),
             load_ms: start.elapsed().as_secs_f64() * 1e3,
@@ -699,6 +708,14 @@ impl Engine {
         self.generate_rows(&[row], start, options, Some(on_token), hook)
     }
 
+    /// End of sequence, ChatML.
+    fn eos_ids(&self) -> [Option<u32>; 2] {
+        [
+            self.tokenizer.token_to_id("<|im_end|>"),
+            self.tokenizer.token_to_id("<|endoftext|>"),
+        ]
+    }
+
     fn generate_rows(
         &mut self,
         rows: &[Vec<u32>],
@@ -745,11 +762,7 @@ impl Engine {
             .unwrap_or(prompt_tokens + options.max_new_tokens);
         // The cache tensors take the batch dimension from the first append.
         self.reset_kv_cache(batch, prefix, capacity);
-        // End of sequence, ChatML
-        let eos = [
-            self.tokenizer.token_to_id("<|im_end|>"),
-            self.tokenizer.token_to_id("<|endoftext|>"),
-        ];
+        let eos = self.eos_ids();
 
         let mut samplers: Vec<_> = (0..batch).map(|_| options.sampler()).collect();
         // #2 Prefill
@@ -1153,13 +1166,17 @@ fn sample_with_penalty(
     context: &[u32],
     penalty: f32,
 ) -> candle_core::Result<u32> {
+    sampler.sample(&with_penalty(logits, context, penalty)?)
+}
+
+/// `logits` with the repeat penalty over the last `REPEAT_LAST_N` tokens of
+/// `context`.
+fn with_penalty(logits: &Tensor, context: &[u32], penalty: f32) -> candle_core::Result<Tensor> {
     if penalty == 1.0 {
-        return sampler.sample(logits);
+        return Ok(logits.clone());
     }
     let start = context.len().saturating_sub(REPEAT_LAST_N);
-    let logits =
-        candle_transformers::utils::apply_repeat_penalty(logits, penalty, &context[start..])?;
-    sampler.sample(&logits)
+    candle_transformers::utils::apply_repeat_penalty(logits, penalty, &context[start..])
 }
 
 /// The byte of each character of the byte-level BPE alphabet (GPT-2). The
