@@ -816,14 +816,15 @@ impl Model {
         mask.where_cond(&on_true, &on_false)
     }
 
-    pub fn forward(
+    /// The attention mask and the paged slots of one forward pass, for all
+    /// layers.
+    fn layer_inputs(
         &mut self,
-        input_ids: &Tensor,
+        b_size: usize,
+        seq_len: usize,
         seqlen_offset: usize,
         attn_mask: Option<&Tensor>,
-        mut hook: Option<HiddenFn>,
-    ) -> Result<Tensor> {
-        let (b_size, seq_len) = input_ids.dims2()?;
+    ) -> Result<(Option<Tensor>, Option<PagedStep>)> {
         let (device, sync) = (&self.device, self.sync_spans);
         let attention_mask: Option<Tensor> = {
             let _span = device_debug_span!(device, sync, "mask")?;
@@ -856,6 +857,20 @@ impl Model {
                 )?)
             }
         };
+        Ok((attention_mask, paged))
+    }
+
+    pub fn forward(
+        &mut self,
+        input_ids: &Tensor,
+        seqlen_offset: usize,
+        attn_mask: Option<&Tensor>,
+        mut hook: Option<HiddenFn>,
+    ) -> Result<Tensor> {
+        let (b_size, seq_len) = input_ids.dims2()?;
+        let (attention_mask, paged) =
+            self.layer_inputs(b_size, seq_len, seqlen_offset, attn_mask)?;
+        let (device, sync) = (&self.device, self.sync_spans);
         let mut xs = {
             let _span = device_debug_span!(device, sync, "embed")?;
             self.embed_tokens.forward(input_ids)?
@@ -923,6 +938,21 @@ impl Model {
         }
         let _span = device_debug_span!(device, sync, "norm")?;
         xs.apply(&self.norm)
+    }
+
+    /// Runs one layer on `xs`, `[batch, seq, hidden]`, from position 0. The
+    /// KV cache must be empty. The positions go in the cache of this layer
+    /// only, so reset the cache before any other forward pass.
+    pub fn run_layer(&mut self, layer: usize, xs: &Tensor) -> Result<Tensor> {
+        let (b_size, seq_len, _) = xs.dims3()?;
+        let (attention_mask, paged) = self.layer_inputs(b_size, seq_len, 0, None)?;
+        let xs = xs.to_dtype(self.dtype)?;
+        self.layers[layer].forward(&xs, attention_mask.as_ref(), 0, paged.as_ref())
+    }
+
+    /// The number of layers.
+    pub fn num_layers(&self) -> usize {
+        self.layers.len()
     }
 
     /// Empties the KV cache of each layer and sets its kind. For
@@ -1083,6 +1113,16 @@ impl ModelForCausalLM {
     ) -> Result<Tensor> {
         self.base_model
             .forward(input_ids, seqlen_offset, None, Some(hook))
+    }
+
+    /// See [`Model::run_layer`].
+    pub fn run_layer(&mut self, layer: usize, xs: &Tensor) -> Result<Tensor> {
+        self.base_model.run_layer(layer, xs)
+    }
+
+    /// See [`Model::num_layers`].
+    pub fn num_layers(&self) -> usize {
+        self.base_model.num_layers()
     }
 
     /// Applies `lm_head` to hidden states: `[.., hidden]` to `[.., vocab]`.

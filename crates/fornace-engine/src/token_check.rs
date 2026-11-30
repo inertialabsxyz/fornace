@@ -87,6 +87,32 @@ impl Engine {
         self.check(prompt, output, options, Some(hook))
     }
 
+    /// Runs one layer on the hidden states of a sequence from position 0,
+    /// and gives its output. `values` is `[seq, hidden]`, row by row, as
+    /// [`TraceHook::on_hidden`] gives it: `Residual(layer)` in, and
+    /// `Residual(layer + 1)` out. The K and V of the layer come from
+    /// `values`. This empties the KV cache.
+    pub fn run_layer(&mut self, layer: usize, values: &[f32], hidden: usize) -> Result<Vec<f32>> {
+        let layers = self.model.num_layers();
+        if layer >= layers {
+            return Err(Error::LayerOutsideModel { layer, layers });
+        }
+        if hidden == 0 || values.is_empty() || !values.len().is_multiple_of(hidden) {
+            return Err(Error::HiddenShape {
+                values: values.len(),
+                hidden,
+            });
+        }
+        let seq = values.len() / hidden;
+        self.reset_kv_cache(1, 0, seq);
+        let xs = Tensor::from_slice(values, (1, seq, hidden), &self.device)?;
+        let out = self.model.run_layer(layer, &xs)?;
+        let out = out.to_dtype(DType::F32)?.flatten_all()?.to_vec1()?;
+        // The other layers have no positions.
+        self.reset_kv_cache(1, 0, seq);
+        Ok(out)
+    }
+
     fn check(
         &mut self,
         prompt: &[u32],
