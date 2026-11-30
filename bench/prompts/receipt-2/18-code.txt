@@ -1,0 +1,8 @@
+= ggml_init(cp);
+                        ggml_tensor *x = ggml_new_tensor_2d(ctx_c, GGML_TYPE_F32, s.k, m);
+                        std::vector<ggml_cgraph *> gfs(graphs);
+                        size_t next = 0;
+                        for (auto &gf : gfs) {
+                            gf = ggml_new_graph_custom(ctx_c, per_sample + 2, false);
+                            for (size_t i = 0; i < per_sample; i++) {
+                                ggml_build_forward_expand(gf, ggml_mul_mat(ctx_c, ws[next], x));

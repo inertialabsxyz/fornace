@@ -147,6 +147,10 @@ a near tie if the sampler draws another token, and the claimed token is at
 most the tolerance from the choice. Greedy sampling compares logits. Seeded
 sampling compares the random draw with the probability range of the token.
 
+For Q8, Q4, and F32, one failure is a failed check. For BF16 the check is
+never a pass: a failure at 2 % of the positions or fewer is "weak", and more
+is a failed check. A true BF16 output can have a failure.
+
 | Weights | Greedy (logit) | Seeded (probability) |
 |---|---|---|
 | BF16 | 0.25 | 0.0625 |
@@ -159,10 +163,8 @@ What it does not show:
 - A near tie with seeded sampling does not show that the token is probable.
   The ranges are in the order of the token IDs, and most are very small, so
   many tokens are near each draw.
-- For seeded sampling with BF16 on Metal, the tolerance is large, so the
-  result is "weak" and not a pass.
-- The check of a BF16 model on Metal does not always separate it from a Q8
-  copy of the same model. The re-run can separate them.
+- For BF16, a "weak" result does not separate the model from a Q8 copy of
+  it, and up to 2 % of the tokens can be wrong. The re-run can find both.
 - A signer who runs the named model can make an output that passes, on any
   machine. The check ties the output to the model, not to the device.
 - A batch is checked as one row. A re-run repeats the batch.

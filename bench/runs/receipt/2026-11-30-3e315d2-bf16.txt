@@ -1,0 +1,18 @@
+The BF16 rule of the token check on 20 new prompts: 120 generations and 160
+verifications of true receipts. bench/runs/receipt/2026-11-30-3e315d2-bf16.jsonl has one line for each
+verification. All are "weak", and all re-runs gave the same tokens.
+
+Code: the commit 3e315d2 and the change "a bf16 token check is weak up to 2 %
+failures", which was not committed at the time of the run. The SHA-256 of
+the fornace-receipt binary is
+b325a3ca1762f094cde8af7f317f96bec4624053a22806e09d2f92e5bcfe024d.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1, on a charger, power mode 0.
+Settings: as in 2026-11-30-85b92b9-matrix.txt, BF16 only, and the prompts in
+bench/prompts/receipt-2/. The rule was fixed before the run.
+
+f16-greedy-fused-b1 receipts by failures {0: 20} largest margin 0.25
+f16-greedy-fused-b4 receipts by failures {0: 38, 1: 2} largest margin 0.625
+f16-greedy-naive-b1 receipts by failures {0: 19, 1: 1} largest margin 0.5
+f16-greedy-naive-b4 receipts by failures {0: 38, 1: 2} largest margin 0.3182
+f16-seeded-fused-b1 receipts by failures {0: 20} largest margin 0.0543
+f16-seeded-naive-b1 receipts by failures {0: 19, 1: 1} largest margin 0.0657

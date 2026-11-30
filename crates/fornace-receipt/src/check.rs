@@ -20,8 +20,8 @@ use crate::{Manifest, PublicKey, Settings, request_hash, response_hash, verify};
 pub enum Status {
     Pass,
     Fail,
-    /// The check ran and found no failure, but it can accept a wrong
-    /// output too easily to be a pass.
+    /// The check ran, and it can accept a wrong output too easily to be a
+    /// pass.
     Weak,
     NotChecked,
 }
@@ -376,14 +376,19 @@ pub fn engine_config(
 
 /// The largest margin of a near tie, and what it is worth.
 ///
-/// The values were fixed from a pilot of four prompts, before the runs that
-/// test them. A prefill and a decode step give different logits on Metal.
+/// A prefill and a decode step give different logits on Metal. The margins
+/// come from a pilot of four prompts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tolerance {
     pub margin: f64,
-    /// The margin is so large that it accepts many wrong tokens.
+    /// BF16 on Metal: the result is never a pass. A true output can have a
+    /// failure, and a Q8 output of the same model can have none. So up to
+    /// 1 failure in [`WEAK_BUDGET`] positions is weak, and more is a failure.
     pub weak: bool,
 }
+
+/// The positions for each failure that a weak check accepts (2 %).
+pub const WEAK_BUDGET: usize = 50;
 
 impl Tolerance {
     /// `weights` is [`Engine::effective_dtype`].
@@ -400,7 +405,7 @@ impl Tolerance {
         };
         Tolerance {
             margin,
-            weak: seeded && matches!(weights, Dtype::Bf16 | Dtype::F16),
+            weak: matches!(weights, Dtype::Bf16 | Dtype::F16),
         }
     }
 }
@@ -452,10 +457,15 @@ impl TokenCounts {
             "{} the sampler's choice, {} near ties, {} failures (tolerance {})",
             self.choice, self.near_ties, self.failures, tolerance.margin
         );
-        match (self.failures, tolerance.weak) {
-            (0, false) => pass(detail),
-            (0, true) => (Status::Weak, detail),
-            _ => fail(detail),
+        let positions = self.choice + self.near_ties + self.failures;
+        if tolerance.weak {
+            let weak = self.failures * WEAK_BUDGET <= positions;
+            let status = if weak { Status::Weak } else { Status::Fail };
+            (status, format!("{detail}; BF16 is not separated from Q8"))
+        } else if self.failures == 0 {
+            pass(detail)
+        } else {
+            fail(detail)
         }
     }
 }
@@ -627,13 +637,21 @@ mod tests {
     }
 
     #[test]
-    fn only_seeded_bf16_is_weak() {
-        let none = TokenCounts::default();
-        for weights in [Dtype::Bf16, Dtype::Q8, Dtype::Q4, Dtype::F32] {
-            for seeded in [false, true] {
-                let weak = weights == Dtype::Bf16 && seeded;
-                let status = none.status(Tolerance::new(weights, seeded)).0;
-                assert_eq!(status == Status::Weak, weak, "{weights} {seeded}");
+    fn bf16_is_weak_up_to_the_budget_and_the_others_accept_no_failure() {
+        let counts = |failures| TokenCounts {
+            choice: 256 - failures,
+            failures,
+            ..TokenCounts::default()
+        };
+        for seeded in [false, true] {
+            let bf16 = Tolerance::new(Dtype::Bf16, seeded);
+            assert_eq!(counts(0).status(bf16).0, Status::Weak);
+            assert_eq!(counts(5).status(bf16).0, Status::Weak);
+            assert_eq!(counts(6).status(bf16).0, Status::Fail);
+            for weights in [Dtype::Q8, Dtype::Q4, Dtype::F32] {
+                let strong = Tolerance::new(weights, seeded);
+                assert_eq!(counts(0).status(strong).0, Status::Pass);
+                assert_eq!(counts(1).status(strong).0, Status::Fail);
             }
         }
     }

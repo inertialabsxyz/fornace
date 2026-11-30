@@ -28,6 +28,11 @@ re-run and token check runs in `bench/runs/receipt/`:
 | `12-readme.txt` to `15-readme.txt` | Four parts of `bench/README.md` at commit `85b92b9` |
 | `16-code.txt` to `19-code.txt` | Four parts of `bench/ref/ggml_matmul_cost.cpp` at commit `85b92b9` |
 
+The 20 files in `receipt-2/` are other parts of the same three sources, at
+commit `3e315d2`. They test a rule of the verifier that came from the
+results of `receipt/`. No passage of 60 characters is in both, or in a
+pilot prompt (`alice-512.txt`, `code-512.txt`, `alice-de-512.txt`).
+
 **How the language was chosen.** A draft must be weak at the language,
 so the brief takes the language with the largest gap in perplexity
 between the draft (Qwen2.5-0.5B) and the target (Qwen2.5-1.5B). The

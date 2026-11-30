@@ -1,0 +1,13 @@
+emit("model,op,n,k,calls,format,layout,mode,m,ops_per_sample,median_us,p10_us,p90_us,"
+         "bytes,roofline_us,roofline_pct");
+    std::mt19937 rng(0);
+    std::normal_distribution<float> normal(0.0f, 1.0f);
+
+    size_t start = 0;
+    while (start < models.size()) {
+        size_t end = models.find(',', start);
+        if (end == std::string::npos) end = models.size();
+        const std::string model = models.substr(start, end - start);
+        start = end + 1;
+
+        for (const Shape &s : shapes(model))

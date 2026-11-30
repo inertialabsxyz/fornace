@@ -1,0 +1,8 @@
+== GGML_TYPE_Q8_0 ? "q8_0" : "q4_0")) continue;
+                const size_t wb = ggml_row_size(type, s.k) * size_t(s.n);
+                const size_t copies = std::max<size_t>(2, ceil_div(COLD_BYTES, wb));
+                const size_t per_sample = std::clamp(ceil_div(SAMPLE_BYTES, wb), MIN_OPS, MAX_OPS);
+
+                // The weights: `copies` tensors with the same values.
+                std::vector<uint8_t> q(wb);
+                ggml_quantize_chunk(type, w.data(), q.data(), 0, s.n, s.k, nullptr);
