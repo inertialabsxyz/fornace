@@ -109,6 +109,10 @@ pub enum Error {
     },
     #[error("a token check needs at least one prompt token and one output token")]
     EmptyTokenCheck,
+    #[error("layer {layer} of a model with {layers} layers")]
+    LayerOutsideModel { layer: usize, layers: usize },
+    #[error("{values} values are not one or more rows of {hidden}")]
+    HiddenShape { values: usize, hidden: usize },
     #[error("token {id} is outside the vocabulary of {vocab} tokens")]
     TokenOutsideVocab { id: u32, vocab: usize },
     #[error("the sampler drew token {sampler}, and the copy of its draw gave {copy}")]
