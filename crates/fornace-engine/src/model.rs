@@ -58,6 +58,19 @@ use candle_transformers::quantized_var_builder::VarBuilder as QVarBuilder;
 use std::sync::Arc;
 
 use std::fmt;
+
+/// A point in the forward pass where a trace hook gets the hidden states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum HiddenStage {
+    /// The residual stream after this number of layers. 0 is the embedding.
+    Residual(usize),
+    /// The output of the last norm.
+    Norm,
+}
+
+/// Gets the hidden states of each stage, `[batch, seq, hidden]`, in the
+/// order of the stages.
+pub type HiddenFn<'a> = &'a mut dyn FnMut(HiddenStage, &Tensor) -> Result<()>;
 use std::str::FromStr;
 
 use crate::cache::{
@@ -808,6 +821,7 @@ impl Model {
         input_ids: &Tensor,
         seqlen_offset: usize,
         attn_mask: Option<&Tensor>,
+        mut hook: Option<HiddenFn>,
     ) -> Result<Tensor> {
         let (b_size, seq_len) = input_ids.dims2()?;
         let (device, sync) = (&self.device, self.sync_spans);
@@ -848,10 +862,20 @@ impl Model {
         };
         for (i, layer) in self.layers.iter_mut().enumerate() {
             let _span = device_debug_span!(device, sync, "layer", i)?;
+            if let Some(hook) = hook.as_mut() {
+                hook(HiddenStage::Residual(i), &xs)?;
+            }
             xs = layer.forward(&xs, attention_mask.as_ref(), seqlen_offset, paged.as_ref())?
         }
         let _span = device_debug_span!(device, sync, "norm")?;
-        xs.apply(&self.norm)
+        if let Some(hook) = hook.as_mut() {
+            hook(HiddenStage::Residual(self.layers.len()), &xs)?;
+        }
+        let xs = xs.apply(&self.norm)?;
+        if let Some(hook) = hook.as_mut() {
+            hook(HiddenStage::Norm, &xs)?;
+        }
+        Ok(xs)
     }
 
     /// The hidden states of rows that each have their own cache. `input_ids`
@@ -1046,7 +1070,19 @@ impl ModelForCausalLM {
     /// `[batch, seq, hidden]`. This adds the positions to the KV cache, as
     /// `forward` does.
     pub fn hidden_states(&mut self, input_ids: &Tensor, seqlen_offset: usize) -> Result<Tensor> {
-        self.base_model.forward(input_ids, seqlen_offset, None)
+        self.base_model
+            .forward(input_ids, seqlen_offset, None, None)
+    }
+
+    /// [`Self::hidden_states`] with a function that gets each stage.
+    pub fn hidden_states_with_hook(
+        &mut self,
+        input_ids: &Tensor,
+        seqlen_offset: usize,
+        hook: HiddenFn,
+    ) -> Result<Tensor> {
+        self.base_model
+            .forward(input_ids, seqlen_offset, None, Some(hook))
     }
 
     /// Applies `lm_head` to hidden states: `[.., hidden]` to `[.., vocab]`.

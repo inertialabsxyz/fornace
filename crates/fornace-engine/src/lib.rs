@@ -35,7 +35,7 @@ use tokenizers::Tokenizer;
 
 pub use crate::cache::{BlockUsage, DEFAULT_BLOCK_SIZE, KvCacheKind};
 use crate::metrics::peak_memory_bytes;
-pub use crate::model::AttentionKind;
+pub use crate::model::{AttentionKind, HiddenStage};
 use crate::model::{Config, ModelForCausalLM};
 use crate::stream::TextStream;
 use crate::trace::{device_debug_span, device_span};
