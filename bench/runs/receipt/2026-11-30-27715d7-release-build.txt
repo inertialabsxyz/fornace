@@ -1,0 +1,26 @@
+Builds of the commit 27715d7 with scripts/build-release.sh. SHA-256 of
+target/release-build/fornace-receipt.
+
+Machine: Apple M4 Pro, Xcode 27.2 (27B52), SDK 27.2, rustc 1.98.1.
+One machine and one Xcode. A second machine was not tested.
+
+  the repository                                   833b0a80e98d0002
+  the repository, RUSTFLAGS=-Copt-level=1 and
+      CFLAGS=-O0 in the environment                833b0a80e98d0002
+  another directory (with a space in its name),
+      Cargo home, Rust toolchain path, and HOME    833b0a80e98d0002
+
+The last build used copies of the Cargo home and the toolchain of this
+machine. The binary holds no path of the machine (no /Users/, no /tmp/rcpt).
+10,360,416 bytes.
+
+Receipt check, qwen2.5-0.5b-instruct, 128 tokens, greedy, fused attention,
+--ignore-eos, prompt "The capital of Spain is", first build generates, third
+build verifies with itself as --engine:
+  q8  all nine checks pass (128 of 128 the sampler's choice, re-run same)
+  q4  all nine checks pass (128 of 128 the sampler's choice, re-run same)
+The tokens are those of the default build of 08ebd10 (b47d87efe01ef131).
+The receipt fails the engine hash check against
+target/release/fornace-receipt.
+
+The script stops with another Rust version (tested with 1.91.1).

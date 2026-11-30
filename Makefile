@@ -3,7 +3,7 @@ PROMPT ?= The capital of Spain is
 FEATURES ?= $(if $(filter Darwin,$(shell uname -s)),--features metal,)
 
 .DEFAULT_GOAL := help
-.PHONY: help check fmt fmt-check clippy test build run bench model quantize
+.PHONY: help check fmt fmt-check clippy test build release run bench model quantize
 
 help: ## Show this help
 	@echo "Usage: make <target> [MODEL=dir] [PROMPT=text]"
@@ -29,6 +29,9 @@ test: ## Run the tests (set FORNACE_MODEL_DIR to run the model test)
 
 build: ## Build the workspace in release mode
 	cargo build --workspace --release $(FEATURES)
+
+release: ## Build fornace-receipt from HEAD with reproducible bytes
+	scripts/build-release.sh
 
 run: ## Generate text from PROMPT with the model in MODEL
 	cargo run --release $(FEATURES) -p fornace-engine --bin fornace -- --model $(MODEL) --prompt "$(PROMPT)" --max-new-tokens 1024 --json --out out.json

@@ -70,6 +70,15 @@ from before the load. It makes no receipt if one changed. So the manifest
 trusts the file system from the load to the signature. It does not prove
 that the bytes in memory are the bytes of the files.
 
+### `engine_hash`
+
+`scripts/build-release.sh` builds the binary of a commit. On one machine, its
+bytes did not change with the directory, the Cargo and Rust homes, or the
+compiler flags in the environment. They can change with the Xcode version.
+A second machine and a second user account are not tested. A binary from
+`cargo build` holds paths of the machine, so another user cannot make it
+again from the commit.
+
 ### `settings`
 
 A map with text keys. Every key is present. A setting that has no value is
