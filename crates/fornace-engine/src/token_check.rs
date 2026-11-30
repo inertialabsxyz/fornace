@@ -9,7 +9,7 @@ use candle_transformers::generation::LogitsProcessor;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-use crate::{Engine, Error, GenerateOptions, Result, with_penalty};
+use crate::{Engine, Error, GenerateOptions, HiddenStage, Result, with_penalty};
 
 /// The sampler's choice at one output position.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +42,20 @@ pub struct TokenCheck {
     pub next_is_eos: bool,
 }
 
+/// Gets the values of the forward pass of
+/// [`Engine::check_tokens_with_hook`]. It cannot change them.
+pub trait TraceHook {
+    /// The hidden states of one stage: `values` is `[seq, hidden]`, row by
+    /// row, for each position of the prompt and the output. The stages come
+    /// in order: the embedding, each layer, the last norm. BF16 converts to
+    /// `f32` exactly.
+    fn on_hidden(&mut self, stage: HiddenStage, values: &[f32], hidden: usize);
+    /// The logits that the sampler draws output token `index` from, before
+    /// the repeat penalty. The last `index` is the number of output tokens:
+    /// the logits after the output.
+    fn on_logits(&mut self, index: usize, logits: &[f32]);
+}
+
 impl Engine {
     /// Runs one prefill of `prompt` and `output`, and gives the choice of
     /// the sampler of `options` at each position of `output`. The sampler
@@ -58,6 +72,28 @@ impl Engine {
         output: &[u32],
         options: &GenerateOptions,
     ) -> Result<TokenCheck> {
+        self.check(prompt, output, options, None)
+    }
+
+    /// [`Engine::check_tokens`] with a [`TraceHook`]. The hook copies the
+    /// values of each stage to the CPU, which takes time.
+    pub fn check_tokens_with_hook(
+        &mut self,
+        prompt: &[u32],
+        output: &[u32],
+        options: &GenerateOptions,
+        hook: &mut dyn TraceHook,
+    ) -> Result<TokenCheck> {
+        self.check(prompt, output, options, Some(hook))
+    }
+
+    fn check(
+        &mut self,
+        prompt: &[u32],
+        output: &[u32],
+        options: &GenerateOptions,
+        mut hook: Option<&mut dyn TraceHook>,
+    ) -> Result<TokenCheck> {
         if prompt.is_empty() || output.is_empty() {
             return Err(Error::EmptyTokenCheck);
         }
@@ -70,7 +106,20 @@ impl Engine {
         }
         self.reset_kv_cache(1, 0, ids.len());
         let input = Tensor::new(&ids[..], &self.device)?.unsqueeze(0)?;
-        let hidden = self.model.hidden_states(&input, 0)?.squeeze(0)?;
+        let hidden = match hook.as_mut() {
+            None => self.model.hidden_states(&input, 0)?,
+            Some(hook) => {
+                let mut on_hidden = |stage, xs: &Tensor| {
+                    let (_, _, hidden) = xs.dims3()?;
+                    let values = xs.to_dtype(DType::F32)?.flatten_all()?.to_vec1::<f32>()?;
+                    hook.on_hidden(stage, &values, hidden);
+                    Ok(())
+                };
+                self.model
+                    .hidden_states_with_hook(&input, 0, &mut on_hidden)?
+            }
+        }
+        .squeeze(0)?;
 
         let mut sampler = options.sampler();
         let mut rng = StdRng::seed_from_u64(options.seed);
@@ -84,6 +133,9 @@ impl Engine {
         for i in 0..=output.len() {
             let row = hidden.narrow(0, first + i, 1)?;
             let logits = self.model.lm_head(&row)?.to_dtype(DType::F32)?.squeeze(0)?;
+            if let Some(hook) = hook.as_mut() {
+                hook.on_logits(i, &logits.to_vec1::<f32>()?);
+            }
             // The first token has no repeat penalty.
             let logits = match i {
                 0 => logits,
