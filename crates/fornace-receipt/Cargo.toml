@@ -6,7 +6,13 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+metal = ["fornace-engine/metal"]
+
 [dependencies]
+fornace-engine.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
 coset.workspace = true
 ciborium.workspace = true
 p256.workspace = true

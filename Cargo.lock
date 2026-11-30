@@ -1116,11 +1116,14 @@ dependencies = [
 name = "fornace-receipt"
 version = "0.0.1"
 dependencies = [
+ "anyhow",
  "ciborium",
  "clap",
  "coset",
+ "fornace-engine",
  "getrandom 0.4.3",
  "p256",
+ "serde_json",
  "sha2",
  "thiserror 2.0.21",
 ]

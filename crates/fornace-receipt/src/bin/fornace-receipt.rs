@@ -1,10 +1,27 @@
-//! `fornace-receipt key`: prints the public key of the Secure Enclave key,
-//! and makes the key first if it does not exist.
+//! `fornace-receipt`: generate with a signed receipt, and manage the key.
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use clap::{Parser, Subcommand};
+use anyhow::{Context, bail};
+use clap::{Args, Parser, Subcommand};
+use fornace_engine::{
+    AttentionKind, DEFAULT_BLOCK_SIZE, DEFAULT_REPEAT_PENALTY, DEFAULT_SEED, DeviceKind, Dtype,
+    Engine, GenerateOptions, KvCacheKind, LoadConfig,
+};
+use fornace_receipt::manifest::{FileStamps, hash_file};
+use fornace_receipt::{
+    Manifest, NONCE_LEN, Receipt, Signer, SoftwareSigner, engine, request_hash, response_hash, sign,
+};
+
+#[cfg(target_os = "macos")]
+const DEFAULT_DEVICE: &str = "metal";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_DEVICE: &str = "cpu";
 
 #[derive(Parser)]
 #[command(about = "Signed receipts for Fornace generations")]
@@ -23,43 +40,312 @@ enum Command {
         #[arg(long)]
         key: Option<PathBuf>,
     },
+    /// Generate, and write a signed receipt for each row next to --out.
+    Generate(Box<GenerateArgs>),
+}
+
+#[derive(Args)]
+struct GenerateArgs {
+    /// The directory that contains the model files.
+    #[arg(long, value_name = "DIR")]
+    model: PathBuf,
+    /// The prompt to continue.
+    #[arg(long, value_name = "TEXT", conflicts_with = "prompt_file")]
+    prompt: Option<String>,
+    /// A file that holds the prompt.
+    #[arg(long, value_name = "FILE")]
+    prompt_file: Option<PathBuf>,
+    #[arg(long, value_name = "N", default_value_t = 128)]
+    max_new_tokens: usize,
+    /// f16 (dense, BF16 on Metal and F32 on the CPU), f32, q8, or q4.
+    #[arg(long, default_value = "f16")]
+    dtype: Dtype,
+    #[arg(long, default_value = DEFAULT_DEVICE)]
+    device: DeviceKind,
+    /// The rows. Each row continues the same prompt and gets its own receipt.
+    #[arg(long, value_name = "N", default_value = "1")]
+    batch: NonZeroUsize,
+    #[arg(long, default_value = "prealloc")]
+    kv_cache: KvCacheKind,
+    #[arg(long, value_name = "N", default_value_t = NonZeroUsize::new(DEFAULT_BLOCK_SIZE).unwrap())]
+    block_size: NonZeroUsize,
+    #[arg(long, value_name = "N")]
+    kv_capacity: Option<NonZeroUsize>,
+    #[arg(long)]
+    share_prefix: bool,
+    #[arg(long, default_value = "naive")]
+    attention: AttentionKind,
+    #[arg(long)]
+    ignore_eos: bool,
+    /// Sample at this temperature. Without it, sampling is greedy. Needs
+    /// --batch 1.
+    #[arg(long, value_name = "T")]
+    temperature: Option<f64>,
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_SEED, requires = "temperature")]
+    seed: u64,
+    /// The generation report (JSON). The receipt goes to `<FILE>.receipt`,
+    /// or `<FILE>.<row>.receipt` for a batch.
+    #[arg(long, value_name = "FILE")]
+    out: PathBuf,
+    /// The Secure Enclave key file. The default is
+    /// `~/Library/Application Support/fornace/receipt-key.se`.
+    #[arg(long, value_name = "FILE", conflicts_with = "software_key")]
+    key: Option<PathBuf>,
+    /// Sign with a software key: a file with the 32-byte secret. Made if it
+    /// does not exist. For tests and for systems without a Secure Enclave.
+    #[arg(long, value_name = "FILE")]
+    software_key: Option<PathBuf>,
+    /// Generations before the recorded one, without a receipt. The first
+    /// generation on Metal compiles the kernels.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    warmup: usize,
+    /// Append one CSV row of the costs of the receipt to this file.
+    #[arg(long, value_name = "FILE")]
+    costs: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    match cli.command {
+    let result = match Cli::parse().command {
         Command::Key { key } => key_command(key.unwrap_or_else(fornace_receipt::default_key_path)),
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn key_command(path: PathBuf) -> ExitCode {
-    use fornace_receipt::{EnclaveSigner, Signer};
-    let existed = path.exists();
-    match EnclaveSigner::open_or_create_file(&path) {
-        Ok(signer) => {
-            let hex: String = signer
-                .public_key()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            eprintln!(
-                "{} key file {}",
-                if existed { "opened" } else { "made" },
-                path.display()
-            );
-            println!("{hex}");
-            ExitCode::SUCCESS
-        }
+        Command::Generate(args) => generate(*args),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {e:#}");
             ExitCode::FAILURE
         }
     }
 }
 
+#[cfg(target_os = "macos")]
+fn enclave_signer(path: &Path) -> anyhow::Result<Box<dyn Signer>> {
+    Ok(Box::new(
+        fornace_receipt::EnclaveSigner::open_or_create_file(path)?,
+    ))
+}
+
 #[cfg(not(target_os = "macos"))]
-fn key_command(_path: PathBuf) -> ExitCode {
-    eprintln!("error: the Secure Enclave signer is only on macOS");
-    ExitCode::FAILURE
+fn enclave_signer(_path: &Path) -> anyhow::Result<Box<dyn Signer>> {
+    bail!("the Secure Enclave signer is only on macOS: use --software-key")
+}
+
+fn key_command(path: PathBuf) -> anyhow::Result<()> {
+    let existed = path.exists();
+    let signer = enclave_signer(&path)?;
+    let verb = if existed { "opened" } else { "made" };
+    eprintln!("{verb} key file {}", path.display());
+    println!("{}", hex(&signer.public_key()));
+    Ok(())
+}
+
+fn software_signer(path: &Path) -> anyhow::Result<Box<dyn Signer>> {
+    if path.exists() {
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let secret: [u8; 32] = bytes
+            .as_slice()
+            .try_into()
+            .with_context(|| format!("{} is not a 32-byte secret", path.display()))?;
+        let signer = SoftwareSigner::from_secret(&secret)
+            .with_context(|| format!("{} is not a P-256 secret", path.display()))?;
+        return Ok(Box::new(signer));
+    }
+    use std::os::unix::fs::OpenOptionsExt;
+    let signer = SoftwareSigner::generate();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .and_then(|mut f| f.write_all(&signer.secret()))
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(Box::new(signer))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1e3
+}
+
+fn receipt_path(out: &Path, row: usize, batch: usize) -> PathBuf {
+    let mut name = out.as_os_str().to_owned();
+    if batch > 1 {
+        name.push(format!(".{row}"));
+    }
+    name.push(".receipt");
+    PathBuf::from(name)
+}
+
+fn generate(args: GenerateArgs) -> anyhow::Result<()> {
+    let prompt = match (&args.prompt, &args.prompt_file) {
+        (Some(p), _) => p.clone(),
+        (None, Some(f)) => {
+            std::fs::read_to_string(f).with_context(|| format!("read {}", f.display()))?
+        }
+        (None, None) => bail!("give --prompt or --prompt-file"),
+    };
+    if args.temperature.is_some() && args.batch.get() != 1 {
+        bail!("--temperature needs --batch 1");
+    }
+    let signer = match &args.software_key {
+        Some(path) => software_signer(path)?,
+        None => enclave_signer(
+            &args
+                .key
+                .clone()
+                .unwrap_or_else(fornace_receipt::default_key_path),
+        )?,
+    };
+
+    let start = Instant::now();
+    let exe = std::env::current_exe().context("find the running binary")?;
+    let (engine_bytes, engine_hash) =
+        hash_file(&exe).with_context(|| format!("hash {}", exe.display()))?;
+    let engine_hash_ms = ms(start);
+
+    let config = LoadConfig {
+        model_dir: args.model.clone(),
+        dtype: args.dtype,
+        device: args.device,
+        max_new_tokens: args.max_new_tokens,
+        batch: args.batch.get(),
+        kv_cache: args.kv_cache,
+        block_size: args.block_size.get(),
+        kv_capacity: args.kv_capacity.map(NonZeroUsize::get),
+        share_prefix: args.share_prefix,
+        attention: args.attention,
+        sync_spans: false,
+        ignore_eos: args.ignore_eos,
+        repeat_penalty: DEFAULT_REPEAT_PENALTY,
+        draft: None,
+    };
+    let options = GenerateOptions {
+        temperature: args.temperature,
+        seed: args.seed,
+        ..GenerateOptions::from(&config)
+    };
+    let settings = engine::settings(&config, &options, None);
+
+    let names = engine::model_files(&config)?;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let stamps = || {
+        FileStamps::read(&config.model_dir, &names)
+            .with_context(|| format!("stat the model files in {}", config.model_dir.display()))
+    };
+
+    // The stamps are from before the load, so a change during the load, the
+    // hash, or the generation stops the receipt.
+    let loaded_stamps = stamps()?;
+    let start = Instant::now();
+    let mut engine = Engine::load(&config)?;
+    let load_ms = ms(start);
+
+    // Once, after the load, so the files are in the page cache.
+    let start = Instant::now();
+    let model = Manifest::hash_files(&config.model_dir, &names)
+        .with_context(|| format!("hash the model files in {}", config.model_dir.display()))?;
+    let model_hash_ms = ms(start);
+    let model_bytes: u64 = model.files().iter().map(|f| f.size).sum();
+
+    let prompt_tokens = engine.tokenize(&prompt)?;
+    let run = |engine: &mut Engine| {
+        if args.temperature.is_some() {
+            engine.generate_stream(&prompt, &options, &mut |_| ControlFlow::Continue(()))
+        } else {
+            engine.generate_tokens(&vec![prompt_tokens.clone(); config.batch])
+        }
+    };
+    for _ in 0..args.warmup {
+        run(&mut engine)?;
+    }
+    let start = Instant::now();
+    let report = run(&mut engine)?;
+    let generate_ms = ms(start);
+
+    let json = serde_json::to_string_pretty(&report)?;
+    std::fs::write(&args.out, json).with_context(|| format!("write {}", args.out.display()))?;
+
+    // The hash is from the load. The stamps show that the files did not
+    // change since, if the file system tells the truth.
+    let start = Instant::now();
+    if let Some(name) = loaded_stamps.changed(&stamps()?) {
+        bail!("model file {name} changed after the load: no receipt");
+    }
+    let model_check_ms = ms(start);
+
+    let issued_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let (mut request_hash_ms, mut response_hash_ms, mut sign_ms) = (0.0, 0.0, 0.0);
+    let mut receipt_bytes = 0;
+    for (row, tokens) in report.tokens.iter().enumerate() {
+        let start = Instant::now();
+        let request = request_hash(&prompt_tokens, &settings);
+        request_hash_ms += ms(start);
+        let start = Instant::now();
+        let response = response_hash(tokens);
+        response_hash_ms += ms(start);
+        let mut nonce = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).context("read the OS random source")?;
+        let receipt = Receipt {
+            issued_at,
+            nonce,
+            model: model.clone(),
+            engine_hash,
+            settings: settings.clone(),
+            request_hash: request,
+            response_hash: response,
+        };
+        let start = Instant::now();
+        let message = sign(&receipt, signer.as_ref())?;
+        sign_ms += ms(start);
+        receipt_bytes = message.len();
+        let path = receipt_path(&args.out, row, report.batch);
+        std::fs::write(&path, &message).with_context(|| format!("write {}", path.display()))?;
+        eprintln!("wrote {} ({} bytes)", path.display(), message.len());
+    }
+
+    let rows = report.tokens.len() as f64;
+    let costs = [
+        ("model", args.model.display().to_string()),
+        ("dtype", args.dtype.to_string()),
+        ("device", args.device.to_string()),
+        ("batch", report.batch.to_string()),
+        ("warmup", args.warmup.to_string()),
+        ("prompt_tokens", prompt_tokens.len().to_string()),
+        ("generated_tokens", report.generated_tokens.to_string()),
+        ("load_ms", format!("{load_ms:.1}")),
+        ("generate_ms", format!("{generate_ms:.1}")),
+        ("model_bytes", model_bytes.to_string()),
+        ("model_hash_ms", format!("{model_hash_ms:.1}")),
+        ("model_check_ms", format!("{model_check_ms:.4}")),
+        ("engine_bytes", engine_bytes.to_string()),
+        ("engine_hash_ms", format!("{engine_hash_ms:.2}")),
+        ("request_hash_ms", format!("{:.4}", request_hash_ms / rows)),
+        (
+            "response_hash_ms",
+            format!("{:.4}", response_hash_ms / rows),
+        ),
+        ("sign_ms", format!("{:.2}", sign_ms / rows)),
+        ("receipt_bytes", receipt_bytes.to_string()),
+    ];
+    for (k, v) in &costs {
+        eprintln!("{k:>17}: {v}");
+    }
+    if let Some(path) = &args.costs {
+        let new = !path.exists();
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .with_context(|| format!("open {}", path.display()))?;
+        if new {
+            let header: Vec<&str> = costs.iter().map(|(k, _)| *k).collect();
+            writeln!(file, "{}", header.join(","))?;
+        }
+        let row: Vec<&str> = costs.iter().map(|(_, v)| v.as_str()).collect();
+        writeln!(file, "{}", row.join(","))?;
+    }
+    Ok(())
 }

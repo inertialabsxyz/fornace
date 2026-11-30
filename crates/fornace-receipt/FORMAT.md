@@ -64,6 +64,12 @@ The manifest holds the weight files that the engine loads, `config.json`,
 and `tokenizer.json`. The tokenizer and the configuration change the output
 also, so the weights alone do not name the model.
 
+`fornace-receipt generate` hashes the files once, after the load. Before it
+signs, it compares the size and the change time of each file with the values
+from before the load. It makes no receipt if one changed. So the manifest
+trusts the file system from the load to the signature. It does not prove
+that the bytes in memory are the bytes of the files.
+
 ### `settings`
 
 A map with text keys. Every key is present. A setting that has no value is

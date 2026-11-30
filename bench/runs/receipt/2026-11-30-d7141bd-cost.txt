@@ -1,0 +1,17 @@
+Costs of a receipt: 2026-11-30-d7141bd-cost.csv.
+
+Code: the commit d7141bd and the change "generate with a receipt", which was
+not committed at the time of the run. The SHA-256 of the fornace-receipt
+binary is
+77f06ee18a5c4a6422db689c7695ea1edee445062f06891581d3bc2e0a4ed3ee.
+Machine: Apple M4 Pro, 24 GB, on battery (88 % to 87 %), power mode 0. pmset
+recorded no thermal warning.
+Order: three rounds of 0.5B f16, 0.5B q8, 0.5B q4, 7B q8. Each row is one
+process. The warm-up generation is not in generate_ms. The model hash is
+after the load, so the files can be in the page cache.
+
+cargo build --release -p fornace-receipt --features metal
+./target/release/fornace-receipt generate --model models/MODEL --dtype DTYPE \
+  --attention fused --prompt-file bench/prompts/alice-128.txt \
+  --max-new-tokens 256 --ignore-eos --warmup 1 --out OUT.json \
+  --costs bench/runs/receipt/2026-11-30-d7141bd-cost.csv

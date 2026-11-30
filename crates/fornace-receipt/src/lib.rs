@@ -11,6 +11,7 @@
 mod cbor;
 #[cfg(target_os = "macos")]
 pub mod enclave;
+pub mod engine;
 pub mod manifest;
 pub mod receipt;
 pub mod signer;

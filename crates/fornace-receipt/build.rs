@@ -1,3 +1,5 @@
+//! Sets `FORNACE_CANDLE_REV` to the Candle revision in `Cargo.lock`.
+//!
 //! On macOS, compiles the Secure Enclave signer (`swift/enclave.swift`) into
 //! a static library and links it with CryptoKit and the Swift runtime.
 
@@ -6,6 +8,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    candle_revision();
     println!("cargo:rerun-if-changed=swift/enclave.swift");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
@@ -61,4 +64,29 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", toolchain.display());
     println!("cargo:rustc-link-lib=framework=CryptoKit");
     println!("cargo:rustc-link-lib=framework=Foundation");
+}
+
+/// The revision of `candle-core` in the workspace `Cargo.lock`: the git
+/// commit of a patched source, or `crates.io <version>`.
+fn candle_revision() {
+    let lock = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock.display());
+    let text = std::fs::read_to_string(&lock).expect("the workspace Cargo.lock exists");
+    let package = text
+        .split("[[package]]")
+        .find(|p| p.contains("\nname = \"candle-core\"\n"))
+        .expect("Cargo.lock has candle-core");
+    let field = |key: &str| {
+        package
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key} = \"")))
+            .map(|v| v.trim_end_matches('"').to_string())
+    };
+    let rev = match field("source") {
+        Some(source) if source.starts_with("git+") => {
+            source.rsplit('#').next().unwrap().to_string()
+        }
+        _ => format!("crates.io {}", field("version").unwrap()),
+    };
+    println!("cargo:rustc-env=FORNACE_CANDLE_REV={rev}");
 }
