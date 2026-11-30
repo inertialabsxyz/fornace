@@ -13,7 +13,7 @@ use fornace_engine::{Dtype, Engine, GenerateOptions, LoadConfig};
 
 use crate::engine::{CANDLE_REV, REPEAT_LAST_N, model_files};
 use crate::manifest::hash_file;
-use crate::{Manifest, PublicKey, Settings, request_hash, response_hash, verify};
+use crate::{Manifest, PublicKey, Settings, SocketCheck, request_hash, response_hash, verify};
 
 /// The result of one check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +147,18 @@ pub fn verify_all(inputs: &Inputs) -> anyhow::Result<Outcome> {
         Some(_) => fail("engine_hash is not the hash of the binary"),
     };
     out.add("engine hash", start, result);
+
+    // A statement by the engine about itself. The verifier cannot repeat it.
+    let start = Instant::now();
+    let SocketCheck { counts, max_open } = receipt.sockets;
+    let result = if max_open == 0 {
+        pass(format!("the engine states 0 open in {counts} counts"))
+    } else {
+        fail(format!(
+            "the engine states up to {max_open} open in {counts} counts"
+        ))
+    };
+    out.add("sockets", start, result);
 
     // The settings decide which files the engine loads, so the manifest
     // check needs them.
@@ -709,6 +721,23 @@ mod tests {
                 engine_config(&settings, Path::new("m")).is_err(),
                 "{settings:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_open_socket_fails_only_the_socket_check() {
+        let signer = crate::SoftwareSigner::generate();
+        for (max_open, status) in [(0, Status::Pass), (1, Status::Fail)] {
+            let mut receipt = crate::receipt::tests::receipt();
+            receipt.sockets.max_open = max_open;
+            let inputs = Inputs {
+                receipt: crate::sign(&receipt, &signer).unwrap(),
+                ..Inputs::default()
+            };
+            let outcome = verify_all(&inputs).unwrap();
+            assert_eq!(outcome.status("signature"), Some(Status::Pass));
+            assert_eq!(outcome.status("sockets"), Some(status));
+            assert_eq!(outcome.failed(), max_open == 1);
         }
     }
 

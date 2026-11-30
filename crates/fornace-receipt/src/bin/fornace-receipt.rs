@@ -15,6 +15,7 @@ use fornace_engine::{
 };
 use fornace_receipt::check::{Inputs, verify_all};
 use fornace_receipt::manifest::{FileStamps, hash_file};
+use fornace_receipt::sockets::Monitor;
 use fornace_receipt::{
     Manifest, NONCE_LEN, PublicKey, Receipt, Signer, SoftwareSigner, engine, request_hash,
     response_hash, sign,
@@ -415,9 +416,11 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
     for _ in 0..args.warmup {
         warmups.push(run(&mut engine)?.tokens);
     }
+    let monitor = Monitor::start().context("count the open sockets")?;
     let start = Instant::now();
     let report = run(&mut engine)?;
     let generate_ms = ms(start);
+    let sockets = monitor.stop().context("count the open sockets")?;
 
     let warmup_same = warmups.iter().filter(|t| **t == report.tokens).count();
 
@@ -452,6 +455,7 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
             settings: settings.clone(),
             request_hash: request,
             response_hash: response,
+            sockets,
         };
         let start = Instant::now();
         let message = sign(&receipt, signer.as_ref())?;
@@ -477,6 +481,8 @@ fn generate(args: GenerateArgs) -> anyhow::Result<()> {
         ("model_bytes", model_bytes.to_string()),
         ("model_hash_ms", format!("{model_hash_ms:.1}")),
         ("model_check_ms", format!("{model_check_ms:.4}")),
+        ("socket_counts", sockets.counts.to_string()),
+        ("sockets_open", sockets.max_open.to_string()),
         ("engine_bytes", engine_bytes.to_string()),
         ("engine_hash_ms", format!("{engine_hash_ms:.2}")),
         ("request_hash_ms", format!("{:.4}", request_hash_ms / rows)),

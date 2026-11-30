@@ -16,6 +16,7 @@ pub mod engine;
 pub mod manifest;
 pub mod receipt;
 pub mod signer;
+pub mod sockets;
 pub mod verify;
 
 #[cfg(target_os = "macos")]
@@ -23,6 +24,7 @@ pub use enclave::{EnclaveError, EnclaveSigner};
 pub use manifest::{Manifest, ManifestFile};
 pub use receipt::{NONCE_LEN, PROFILE, Receipt, Settings, request_hash, response_hash};
 pub use signer::{SignError, Signature, Signer, SoftwareSigner, sign};
+pub use sockets::SocketCheck;
 pub use verify::{Verified, VerifyError, verify};
 
 /// The default key file of the Secure Enclave signer:

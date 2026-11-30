@@ -4,11 +4,11 @@ use ciborium::Value;
 use sha2::{Digest, Sha256};
 
 use crate::manifest::{MODEL_HASH_SCHEME, Manifest};
-use crate::{Hash, PublicKey, cbor};
+use crate::{Hash, PublicKey, SocketCheck, cbor};
 
 /// The `eat_profile` of this format (EAT, RFC 9711). A new version of
 /// `FORMAT.md` gets a new profile.
-pub const PROFILE: &str = "tag:inertialabs.xyz,2026:fornace-receipt-1";
+pub const PROFILE: &str = "tag:inertialabs.xyz,2026:fornace-receipt-2";
 
 /// The length of `eat_nonce` in bytes. EAT permits 8 to 64.
 pub const NONCE_LEN: usize = 16;
@@ -59,6 +59,7 @@ pub struct Receipt {
     pub request_hash: Hash,
     /// See [`response_hash`].
     pub response_hash: Hash,
+    pub sockets: SocketCheck,
 }
 
 /// SHA-256 of the token IDs, each as 4 bytes little-endian, in order.
@@ -166,6 +167,13 @@ impl Receipt {
             (text("settings"), self.settings.to_value()),
             (text("request_hash"), bytes(&self.request_hash)),
             (text("response_hash"), bytes(&self.response_hash)),
+            (
+                text("sockets"),
+                Value::Map(vec![
+                    (text("counts"), uint(self.sockets.counts)),
+                    (text("max_open"), uint(self.sockets.max_open)),
+                ]),
+            ),
             (text("device_key"), bytes(device_key)),
         ]))
     }
@@ -175,6 +183,7 @@ impl Receipt {
     pub(crate) fn decode(payload: &[u8]) -> Result<Decoded, &'static str> {
         let value: Value = ciborium::from_reader(payload).map_err(|_| "payload")?;
         let m = Fields::new(&value, "payload")?;
+        let sockets = Fields::new(m.get("sockets")?, "sockets")?;
         let receipt = Receipt {
             issued_at: u64::try_from(m.get_int(KEY_IAT)?.as_integer().ok_or("iat")?)
                 .map_err(|_| "iat")?,
@@ -188,6 +197,10 @@ impl Receipt {
             settings: Settings::from_value(m.get("settings")?)?,
             request_hash: m.hash("request_hash")?,
             response_hash: m.hash("response_hash")?,
+            sockets: SocketCheck {
+                counts: sockets.uint("counts")?,
+                max_open: sockets.uint("max_open")?,
+            },
         };
         Ok(Decoded {
             receipt,
@@ -327,6 +340,10 @@ pub(crate) mod tests {
             request_hash: request_hash(&[151644, 872, 198], &settings),
             response_hash: response_hash(&[785, 6722, 315, 17689, 374, 24081, 13]),
             settings,
+            sockets: SocketCheck {
+                counts: 120,
+                max_open: 0,
+            },
         }
     }
 

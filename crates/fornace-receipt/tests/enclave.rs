@@ -42,6 +42,10 @@ fn receipt() -> Receipt {
         request_hash: request_hash(&[1, 2, 3], &settings),
         response_hash: response_hash(&[4, 5, 6]),
         settings,
+        sockets: SocketCheck {
+            counts: 120,
+            max_open: 0,
+        },
     }
 }
 

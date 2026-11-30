@@ -70,6 +70,10 @@ fn case(temperature: Option<f64>, max_new_tokens: usize) -> Option<Case> {
         request_hash: request_hash(&prompt, &settings),
         response_hash: response_hash(&output),
         settings,
+        sockets: SocketCheck {
+            counts: 120,
+            max_open: 0,
+        },
     };
     Some(Case {
         signer: SoftwareSigner::generate(),
@@ -115,7 +119,7 @@ fn a_true_receipt_passes_every_check() {
         for check in &outcome.checks {
             assert_eq!(check.status, Status::Pass, "{check:?}");
         }
-        assert_eq!(outcome.checks.len(), 9);
+        assert_eq!(outcome.checks.len(), 10);
         let tokens = outcome.tokens.unwrap();
         assert_eq!(tokens.choice, case.output.len());
         assert_eq!(tokens.near_ties + tokens.failures, 0);

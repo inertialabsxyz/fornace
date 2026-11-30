@@ -1,4 +1,4 @@
-# Fornace receipt format, version 1
+# Fornace receipt format, version 2
 
 A receipt is a signed statement about one generation. It names the model
 files, the engine binary, the settings, the prompt tokens, and the output
@@ -40,7 +40,7 @@ The other text keys are Fornace claims.
 |---|---|---|---|---|
 | 6 | `iat` | uint | CWT | Seconds since the Unix epoch, from the clock of the device |
 | 10 | `eat_nonce` | bstr, 16 bytes | EAT | A fresh random value |
-| 265 | `eat_profile` | tstr | EAT | `tag:inertialabs.xyz,2026:fornace-receipt-1` |
+| 265 | `eat_profile` | tstr | EAT | `tag:inertialabs.xyz,2026:fornace-receipt-2` |
 | `"model_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the deterministic CBOR of `model_manifest` |
 | `"model_hash_scheme"` | | tstr | AIR | `fornace-manifest-1` |
 | `"model_manifest"` | | array | Fornace | One entry for each model file (below) |
@@ -48,6 +48,7 @@ The other text keys are Fornace claims.
 | `"settings"` | | map | Fornace | Each setting that can change the tokens (below) |
 | `"request_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the prompt tokens and the settings (below) |
 | `"response_hash"` | | bstr, 32 bytes | AIR | SHA-256 of the output tokens (below) |
+| `"sockets"` | | map | Fornace | The open sockets during the generation (below) |
 | `"device_key"` | | bstr, 65 bytes | Fornace | The public key: an uncompressed SEC1 point (`0x04`, `x`, `y`) |
 
 ### `model_manifest`
@@ -103,6 +104,24 @@ A map with text keys. Every key is present. A setting that has no value is
 | `chat_template` | tstr or null | The template that made the prompt tokens. `null` is a raw prompt |
 | `candle` | tstr | The Candle revision of the engine build |
 
+### `sockets`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `counts` | uint | The number of times that the engine counted its open sockets |
+| `max_open` | uint | The most open sockets in one count |
+
+The engine counts before the generation, each 10 ms during it, and after it.
+Each type of socket counts, also a local one, and one that the process got
+from its parent. The count does not see:
+
+- a socket that opens and closes between two counts;
+- a socket of another process, which can give tokens to this process through
+  a pipe, a file, shared memory, or a Mach port;
+- a socket before or after the generation.
+
+The engine states this about itself. A changed engine can write any value.
+
 ### The token hashes
 
 A token sequence is encoded as the bytes of each token ID, as a 32-bit
@@ -129,13 +148,13 @@ In this order:
 5. The payload is the deterministic encoding of its claims.
 6. The signature is valid for `device_key`.
 
-These checks need only the receipt. `fornace-receipt verify` does more if it
-has more inputs:
+These checks need only the receipt. `fornace-receipt verify` does more:
 
 | Check | Input | It shows |
 |---|---|---|
 | `device key` | A list of known keys | `device_key` is in the list |
 | `engine hash` | An engine binary | `engine_hash` is the hash of this file. Not that this file ran |
+| `sockets` | None | The engine states that no socket was open. Not that this is true |
 | `model manifest` | A model directory | The manifest has the files that the engine loads for `settings`, with their hashes |
 | `response hash` | The output tokens | The receipt is for these tokens |
 | `request hash` | The prompt | The receipt is for these prompt tokens and settings |
@@ -178,6 +197,13 @@ What it does not show:
   machine. The check ties the output to the model, not to the device.
 - A batch is checked as one row. A re-run repeats the batch.
 - The checks do not cover a chat template. The prompt must hold it already.
+
+## Versions
+
+| Profile | Change |
+|---|---|
+| `fornace-receipt-1` | The first version. The verifier no longer reads it |
+| `fornace-receipt-2` | Adds `sockets` |
 
 ## Field names in other formats
 
