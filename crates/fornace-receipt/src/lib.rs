@@ -9,6 +9,7 @@
 //! claims. It does not show where the model ran.
 
 mod cbor;
+pub mod check;
 #[cfg(target_os = "macos")]
 pub mod enclave;
 pub mod engine;

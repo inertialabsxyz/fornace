@@ -120,9 +120,53 @@ In this order:
 5. The payload is the deterministic encoding of its claims.
 6. The signature is valid for `device_key`.
 
-These checks do not compare `device_key` with a list of known keys, the
-manifest with a model directory, or `engine_hash` with a binary. They do
-not check that the model makes the output tokens.
+These checks need only the receipt. `fornace-receipt verify` does more if it
+has more inputs:
+
+| Check | Input | It shows |
+|---|---|---|
+| `device key` | A list of known keys | `device_key` is in the list |
+| `engine hash` | An engine binary | `engine_hash` is the hash of this file. Not that this file ran |
+| `model manifest` | A model directory | The manifest has the files that the engine loads for `settings`, with their hashes |
+| `response hash` | The output tokens | The receipt is for these tokens |
+| `request hash` | The prompt | The receipt is for these prompt tokens and settings |
+| `token check` | All of the above, except the keys and the binary | The sampler of the verifier draws each output token, or the margin is in a tolerance |
+| `end of output` | As `token check` | The output has `max_new_tokens` tokens, or the sampler draws the end-of-sequence token after it |
+| `re-run` | As `token check` | The verifier generates the same tokens |
+
+A check without its inputs is "not checked". It is not a pass.
+
+### The token check
+
+The verifier runs one prefill of the prompt and the output, with the claimed
+tokens as the context, and draws a token at each output position. At each
+position, the result is the sampler's choice, a near tie, or a failure.
+
+A prefill and a decode step give different logits on Metal. So a position is
+a near tie if the sampler draws another token, and the claimed token is at
+most the tolerance from the choice. Greedy sampling compares logits. Seeded
+sampling compares the random draw with the probability range of the token.
+
+| Weights | Greedy (logit) | Seeded (probability) |
+|---|---|---|
+| BF16 | 0.25 | 0.0625 |
+| Q8 | 0.05 | 0.002 |
+| Q4 | 0.05 | 0.001 |
+| F32 | 0.01 | 0.001 |
+
+What it does not show:
+
+- A near tie with seeded sampling does not show that the token is probable.
+  The ranges are in the order of the token IDs, and most are very small, so
+  many tokens are near each draw.
+- For seeded sampling with BF16 on Metal, the tolerance is large, so the
+  result is "weak" and not a pass.
+- The check of a BF16 model on Metal does not always separate it from a Q8
+  copy of the same model. The re-run can separate them.
+- A signer who runs the named model can make an output that passes, on any
+  machine. The check ties the output to the model, not to the device.
+- A batch is checked as one row. A re-run repeats the batch.
+- The checks do not cover a chat template. The prompt must hold it already.
 
 ## Field names in other formats
 

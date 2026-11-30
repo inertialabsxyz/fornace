@@ -1,0 +1,24 @@
+The verifier on true receipts: 2026-11-30-7ef7aaa-verify.jsonl. One line for
+each receipt. The status and the time (ms) of each check are in "checks".
+
+Code: the commit 7ef7aaa and the change "verifier with a token check", which
+was not committed at the time of the run. The SHA-256 of the
+fornace-receipt binary is
+809cf6e4ecf06d44f0577c01406ba5b6732fb9d176a8977196ccf367a8958fef.
+Machine: Apple M4 Pro, 24 GB, on battery, power mode 0.
+Order: three rounds of 0.5B f16, 0.5B q8, 0.5B q4, 7B q8, each greedy and
+then at temperature 0.8 with seed 42. Each generation and each verification
+is one process. The time of the token check has no warm-up, and the time of
+the re-run is after the token check. The generation has one warm-up.
+The prompt is one of the four that the tolerances were fixed from. So these
+runs do not test the tolerances.
+
+./target/release/fornace-receipt key > KEYS
+./target/release/fornace-receipt generate --model models/MODEL --dtype DTYPE \
+  --attention fused --prompt-file bench/prompts/alice-128.txt \
+  --max-new-tokens 256 --ignore-eos --warmup 1 [--temperature 0.8 --seed 42] \
+  --out OUT.json
+./target/release/fornace-receipt verify OUT.json.receipt --known-keys KEYS \
+  --model models/MODEL --engine target/release/fornace-receipt \
+  --prompt-file bench/prompts/alice-128.txt --output OUT.json \
+  --token-check --rerun --json bench/runs/receipt/2026-11-30-7ef7aaa-verify.jsonl

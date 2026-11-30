@@ -11,11 +11,13 @@ use anyhow::{Context, bail};
 use clap::{Args, Parser, Subcommand};
 use fornace_engine::{
     AttentionKind, DEFAULT_BLOCK_SIZE, DEFAULT_REPEAT_PENALTY, DEFAULT_SEED, DeviceKind, Dtype,
-    Engine, GenerateOptions, KvCacheKind, LoadConfig,
+    Engine, GenerateOptions, GenerationReport, KvCacheKind, LoadConfig,
 };
+use fornace_receipt::check::{Inputs, verify_all};
 use fornace_receipt::manifest::{FileStamps, hash_file};
 use fornace_receipt::{
-    Manifest, NONCE_LEN, Receipt, Signer, SoftwareSigner, engine, request_hash, response_hash, sign,
+    Manifest, NONCE_LEN, PublicKey, Receipt, Signer, SoftwareSigner, engine, request_hash,
+    response_hash, sign,
 };
 
 #[cfg(target_os = "macos")]
@@ -42,6 +44,48 @@ enum Command {
     },
     /// Generate, and write a signed receipt for each row next to --out.
     Generate(Box<GenerateArgs>),
+    /// Check a receipt. The exit code is 1 if a check fails. A check that
+    /// is not done is not a pass.
+    Verify(VerifyArgs),
+}
+
+#[derive(Args)]
+struct VerifyArgs {
+    #[arg(value_name = "FILE")]
+    receipt: PathBuf,
+    /// A file with one known public key on each line (uncompressed SEC1,
+    /// hex). `#` starts a comment.
+    #[arg(long, value_name = "FILE")]
+    known_keys: Option<PathBuf>,
+    /// The model directory to compare with the manifest.
+    #[arg(long, value_name = "DIR")]
+    model: Option<PathBuf>,
+    /// The engine binary to compare with `engine_hash`.
+    #[arg(long, value_name = "FILE")]
+    engine: Option<PathBuf>,
+    /// The prompt.
+    #[arg(long, value_name = "TEXT", conflicts_with = "prompt_file")]
+    prompt: Option<String>,
+    /// A file that holds the prompt.
+    #[arg(long, value_name = "FILE")]
+    prompt_file: Option<PathBuf>,
+    /// The generation report (JSON) of `generate --out`.
+    #[arg(long, value_name = "FILE")]
+    output: Option<PathBuf>,
+    /// The row of the receipt in the report.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    row: usize,
+    /// Check each output token with one prefill of the model. Needs --model,
+    /// a prompt, and --output.
+    #[arg(long, requires_all = ["model", "output"])]
+    token_check: bool,
+    /// Generate again and compare the tokens. Needs --model, a prompt, and
+    /// --output.
+    #[arg(long, requires_all = ["model", "output"])]
+    rerun: bool,
+    /// Append one JSON line of the results to this file.
+    #[arg(long, value_name = "FILE")]
+    json: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -108,6 +152,10 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Key { key } => key_command(key.unwrap_or_else(fornace_receipt::default_key_path)),
         Command::Generate(args) => generate(*args),
+        Command::Verify(args) => match verify_command(args) {
+            Ok(true) => return ExitCode::FAILURE,
+            other => other.map(drop),
+        },
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -160,6 +208,110 @@ fn software_signer(path: &Path) -> anyhow::Result<Box<dyn Signer>> {
         .and_then(|mut f| f.write_all(&signer.secret()))
         .with_context(|| format!("write {}", path.display()))?;
     Ok(Box::new(signer))
+}
+
+fn known_keys(path: &Path) -> anyhow::Result<Vec<PublicKey>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    text.lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| parse_key(line).with_context(|| format!("`{line}` is not a public key")))
+        .collect()
+}
+
+fn parse_key(hex: &str) -> Option<PublicKey> {
+    if hex.len() != 130 || !hex.is_ascii() {
+        return None;
+    }
+    let mut key = [0u8; 65];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(key)
+}
+
+/// Returns true if a check failed.
+fn verify_command(args: VerifyArgs) -> anyhow::Result<bool> {
+    let read =
+        |path: &Path| std::fs::read(path).with_context(|| format!("read {}", path.display()));
+    let prompt = match (&args.prompt, &args.prompt_file) {
+        (Some(p), _) => Some(p.clone()),
+        (None, Some(f)) => {
+            Some(std::fs::read_to_string(f).with_context(|| format!("read {}", f.display()))?)
+        }
+        (None, None) => None,
+    };
+    let output = match &args.output {
+        None => None,
+        Some(path) => {
+            let report: GenerationReport = serde_json::from_slice(&read(path)?)
+                .with_context(|| format!("parse {}", path.display()))?;
+            let rows = report.tokens.len();
+            let row = report.tokens.into_iter().nth(args.row);
+            Some(row.with_context(|| format!("row {} of {rows}", args.row))?)
+        }
+    };
+    if (args.token_check || args.rerun) && prompt.is_none() {
+        bail!("--token-check and --rerun need --prompt or --prompt-file");
+    }
+    let inputs = Inputs {
+        receipt: read(&args.receipt)?,
+        known_keys: args.known_keys.as_deref().map(known_keys).transpose()?,
+        model_dir: args.model.clone(),
+        engine: args.engine.clone(),
+        prompt,
+        output,
+        row: args.row,
+        token_check: args.token_check,
+        rerun: args.rerun,
+    };
+    let outcome = verify_all(&inputs)?;
+    for c in &outcome.checks {
+        println!(
+            "{:>14}: {:<11} {} ({:.2} ms)",
+            c.name,
+            c.status.as_str(),
+            c.detail,
+            c.ms
+        );
+    }
+    if let Some(t) = &outcome.tokens
+        && t.near_ties > 0
+    {
+        println!(
+            "{:>14}: largest margin {:.4}, largest rank {}",
+            "near ties", t.near_tie_margin, t.near_tie_rank
+        );
+    }
+    if let Some(path) = &args.json {
+        let checks: serde_json::Map<String, serde_json::Value> = outcome
+            .checks
+            .iter()
+            .map(|c| {
+                let value =
+                    serde_json::json!({"status": c.status.as_str(), "detail": c.detail, "ms": c.ms});
+                (c.name.to_string(), value)
+            })
+            .collect();
+        let tokens = outcome.tokens.as_ref().map(|t| {
+            serde_json::json!({
+                "choice": t.choice, "near_ties": t.near_ties, "failures": t.failures,
+                "first_failure": t.first_failure, "near_tie_margin": t.near_tie_margin,
+                "near_tie_rank": t.near_tie_rank,
+            })
+        });
+        let line = serde_json::json!({
+            "receipt": args.receipt, "model": args.model, "checks": checks, "tokens": tokens,
+            "load_ms": outcome.load_ms, "prompt_tokens": outcome.prompt_tokens,
+        });
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .with_context(|| format!("open {}", path.display()))?;
+        writeln!(file, "{line}")?;
+    }
+    Ok(outcome.failed())
 }
 
 fn hex(bytes: &[u8]) -> String {
