@@ -1,0 +1,50 @@
+The determinism matrix: 20 prompts, 18 settings, 360 generations, 480
+verifications. 2026-11-30-911cdaa-matrix.jsonl has one line for each verification, and
+2026-11-30-911cdaa-matrix-generate.csv has one line for each generation. 2026-11-30-911cdaa-bf16.jsonl
+and 2026-11-30-911cdaa-bf16-generate.csv are the same for the 20 prompts of
+bench/prompts/receipt-2/: BF16 only, 120 generations, 160 verifications.
+
+Code: the commit 911cdaa, built with scripts/build-release.sh. The SHA-256 of
+the fornace-receipt binary is
+107a646d8e1d4dd30f2055421ca36b03afb71b32bc5d0c2e0a064fc50b0e52bd.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1, on a charger.
+Model: Qwen2.5-0.5B-Instruct. No receipt here has a trace.
+
+Results: all 640 re-runs are "same", and all 480 generations are the same as
+their warm-up. 320 Q8 and Q4 token checks pass, and 320 BF16 token checks are
+"weak". No check fails. The "tokens" records of the 640 verifications are
+equal to those of 2026-11-30-85b92b9-matrix.jsonl (480) and
+2026-11-30-3e315d2-bf16.jsonl (160). Failures in BF16: 9 of 40,960 positions
+in the first set, and 6 of 40,960 in the second set.
+
+The commands are those of 2026-11-30-85b92b9-matrix.txt, with this binary.
+
+The matrix, for each setting: verifications | re-run same | positions, near ties, failures | largest near-tie margin | largest rank | token check
+
+First set:
+f16-greedy-fused-1 | 20 | 20 | 5120 58 1 | 0.204546 | 2 | {'weak': 20}
+f16-greedy-fused-4 | 40 | 40 | 10240 154 2 | 0.25 | 2 | {'weak': 40}
+f16-greedy-naive-1 | 20 | 20 | 5120 87 1 | 0.25 | 2 | {'weak': 20}
+f16-greedy-naive-4 | 40 | 40 | 10240 128 2 | 0.25 | 2 | {'weak': 40}
+f16-seeded-fused-1 | 20 | 20 | 5120 776 1 | 0.053308 | 7924 | {'weak': 20}
+f16-seeded-naive-1 | 20 | 20 | 5120 792 2 | 0.055727 | 4298 | {'weak': 20}
+q4-greedy-fused-1 | 20 | 20 | 5120 0 0 | 0.0 | 0 | {'pass': 20}
+q4-greedy-fused-4 | 40 | 40 | 10240 0 0 | 0.0 | 0 | {'pass': 40}
+q4-greedy-naive-1 | 20 | 20 | 5120 0 0 | 0.0 | 0 | {'pass': 20}
+q4-greedy-naive-4 | 40 | 40 | 10240 0 0 | 0.0 | 0 | {'pass': 40}
+q4-seeded-fused-1 | 20 | 20 | 5120 7 0 | 3e-06 | 12441 | {'pass': 20}
+q4-seeded-naive-1 | 20 | 20 | 5120 8 0 | 4e-06 | 3395 | {'pass': 20}
+q8-greedy-fused-1 | 20 | 20 | 5120 0 0 | 0.0 | 0 | {'pass': 20}
+q8-greedy-fused-4 | 40 | 40 | 10240 0 0 | 0.0 | 0 | {'pass': 40}
+q8-greedy-naive-1 | 20 | 20 | 5120 0 0 | 0.0 | 0 | {'pass': 20}
+q8-greedy-naive-4 | 40 | 40 | 10240 0 0 | 0.0 | 0 | {'pass': 40}
+q8-seeded-fused-1 | 20 | 20 | 5120 132 0 | 0.000504 | 4467 | {'pass': 20}
+q8-seeded-naive-1 | 20 | 20 | 5120 137 0 | 0.000598 | 4467 | {'pass': 20}
+
+Second set (BF16):
+f16-greedy-fused-1 | 20 | 20 | 5120 78 0 | 0.25 | 2 | {'weak': 20}
+f16-greedy-fused-4 | 40 | 40 | 10240 166 2 | 0.25 | 2 | {'weak': 40}
+f16-greedy-naive-1 | 20 | 20 | 5120 77 1 | 0.1875 | 2 | {'weak': 20}
+f16-greedy-naive-4 | 40 | 40 | 10240 164 2 | 0.25 | 3 | {'weak': 40}
+f16-seeded-fused-1 | 20 | 20 | 5120 755 0 | 0.054292 | 2732 | {'weak': 20}
+f16-seeded-naive-1 | 20 | 20 | 5120 809 1 | 0.051879 | 6737 | {'weak': 20}

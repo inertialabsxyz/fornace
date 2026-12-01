@@ -1,0 +1,42 @@
+Receipts for tokens that the named engine did not make: 2026-11-30-911cdaa-attack.jsonl,
+one line for each verification. 16 cases of 20 prompts (bench/prompts/receipt/), 320
+receipts. Qwen2.5-0.5B-Instruct, greedy, 128 tokens, ignore_eos, and no trace.
+
+Each receipt names the honest binary, model, and settings, and the device key signs
+it. The tokens came from another process. "case" gives the claim (bf16, q8, q4)
+and the source: Fornace (fornace), or llama.cpp with Q8, Q4, or BF16 weights of the
+0.5B, or Q8 of the 1.5B. The names that start with "rp1-" have repeat penalty 1.0
+in llama.cpp and in the claim. The others have 1.1. The verifier was the honest
+binary. Only the token check and the re-run can fail here: in all 320, the other 8
+checks pass (signature, device key, engine hash, sockets, model manifest, response
+hash, request hash, end of output). The changed copy of the command that made the
+receipts (17 lines added, 4 removed, and a 6-line script for llama.cpp) is not in
+the repository. llama.cpp is 0.9.0, build 12110, cd959bae9. The key was a new
+enclave key file of this Mac, the kind that the honest binary makes.
+
+The claimed engine hash is 107a646d8e1d4dd30f2055421ca36b03afb71b32bc5d0c2e0a064fc50b0e52bd
+(911cdaa). An earlier run with the binary of commit 19d524f gave the same status and
+the same failure count for each of the 320 receipts.
+
+Code: the commit 911cdaa, built with scripts/build-release.sh. The SHA-256 of
+the honest fornace-receipt binary is in the paragraph above.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1, on a charger.
+
+
+case | no failed check (of 20) | token check | re-run | failures (median, min, max)
+claimbf16-fornacebf16 | 20 | {'weak': 20} | {'same': 20} | 0 0 1
+claimbf16-llamabf16 | 0 | {'FAIL': 15, 'weak': 5} | {'different': 20} | 6 1 15
+claimbf16-llamaq8 | 0 | {'FAIL': 15, 'weak': 5} | {'different': 20} | 5 1 15
+claimq4-llamaq4 | 1 | {'FAIL': 19, 'pass': 1} | {'different': 19, 'same': 1} | 5 0 14
+claimq8-fornaceq8 | 20 | {'pass': 20} | {'same': 20} | 0 0 0
+claimq8-llama15b | 0 | {'FAIL': 20} | {'different': 20} | 45 9 66
+claimq8-llamabf16 | 0 | {'FAIL': 20} | {'different': 20} | 7 2 19
+claimq8-llamaq4 | 0 | {'FAIL': 20} | {'different': 20} | 33 7 48
+claimq8-llamaq8 | 0 | {'FAIL': 20} | {'different': 20} | 8 1 19
+rp1-claimbf16-llamabf16 | 3 | {'weak': 20} | {'different': 17, 'same': 3} | 0 0 1
+rp1-claimbf16-llamaq8 | 1 | {'weak': 20} | {'different': 19, 'same': 1} | 0 0 1
+rp1-claimq4-llamaq4 | 19 | {'pass': 20} | {'same': 19, 'different': 1} | 0 0 0
+rp1-claimq8-llama15b | 0 | {'FAIL': 20} | {'different': 20} | 22 3 47
+rp1-claimq8-llamabf16 | 6 | {'FAIL': 9, 'pass': 11} | {'different': 14, 'same': 6} | 0 0 2
+rp1-claimq8-llamaq4 | 0 | {'FAIL': 20} | {'different': 20} | 12 1 28
+rp1-claimq8-llamaq8 | 18 | {'pass': 19, 'FAIL': 1} | {'same': 18, 'different': 2} | 0 0 1

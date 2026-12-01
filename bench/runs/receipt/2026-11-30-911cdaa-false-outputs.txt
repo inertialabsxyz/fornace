@@ -1,0 +1,28 @@
+The token check on outputs that BF16 did not make: 20 prompts
+(bench/prompts/receipt-2/), 256 tokens, greedy and temperature 0.8 (seed 42).
+Each line is the claim of a BF16 receipt and tokens from another source. The
+number is of failures at 256 positions. A BF16 check FAILS above 2 % (more
+than 5 of 256); the rule gives "weak" below that.
+
+Code: the commit 911cdaa, built with scripts/build-release.sh. The SHA-256 of
+the fornace-receipt binary is
+107a646d8e1d4dd30f2055421ca36b03afb71b32bc5d0c2e0a064fc50b0e52bd.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1, on a charger. The program calls the engine of this commit and does not use the
+fornace-receipt binary. It is not in the repository.
+
+temp None | bf16 (true): FAIL 0/20 weak 20/20 | failures min 0 median 0 max 0 | all [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+temp None | q8: FAIL 0/20 weak 20/20 | failures min 0 median 0 max 0 | all [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+temp None | q4: FAIL 20/20 weak 0/20 | failures min 10 median 24 max 50 | all [30, 37, 18, 34, 50, 27, 35, 49, 12, 42, 33, 21, 23, 10, 21, 11, 12, 22, 24, 17]
+temp None | bf16 output of another prompt: FAIL 20/20 weak 0/20 | failures min 24 median 48 max 76 | all [33, 76, 24, 51, 74, 37, 28, 35, 30, 30, 48, 72, 62, 68, 48, 55, 37, 56, 45, 53]
+temp None | human text: FAIL 20/20 weak 0/20 | failures min 66 median 84 max 122 | all [94, 100, 83, 85, 67, 75, 86, 105, 74, 92, 84, 99, 122, 96, 84, 75, 68, 66, 79, 84]
+temp None | random ids: FAIL 20/20 weak 0/20 | failures min 256 median 256 max 256 | all [256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256]
+temp None | true, 1 random edit: FAIL 8/20 weak 12/20 | failures min 2 median 5 max 9 | all [6, 5, 9, 3, 6, 6, 6, 5, 4, 8, 3, 4, 3, 9, 4, 2, 3, 6, 2, 4]
+temp None | true, 5 random edits: FAIL 20/20 weak 0/20 | failures min 16 median 24 max 36 | all [31, 31, 24, 16, 28, 35, 36, 20, 29, 24, 21, 24, 35, 23, 28, 24, 21, 24, 19, 16]
+temp Some(0.8) | bf16 (true): FAIL 0/20 weak 20/20 | failures min 0 median 0 max 0 | all [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+temp Some(0.8) | q8: FAIL 0/20 weak 20/20 | failures min 0 median 0 max 1 | all [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0]
+temp Some(0.8) | q4: FAIL 20/20 weak 0/20 | failures min 20 median 46 max 59 | all [48, 56, 59, 54, 46, 45, 56, 36, 53, 54, 43, 48, 36, 41, 41, 32, 36, 54, 20, 38]
+temp Some(0.8) | bf16 output of another prompt: FAIL 20/20 weak 0/20 | failures min 14 median 39 max 68 | all [34, 59, 50, 24, 29, 28, 14, 21, 40, 32, 29, 56, 68, 49, 32, 22, 55, 39, 64, 56]
+temp Some(0.8) | human text: FAIL 20/20 weak 0/20 | failures min 66 median 93 max 114 | all [104, 97, 83, 88, 66, 91, 97, 107, 84, 102, 98, 106, 114, 111, 83, 79, 79, 69, 71, 93]
+temp Some(0.8) | random ids: FAIL 20/20 weak 0/20 | failures min 218 median 225 max 230 | all [225, 223, 225, 227, 218, 222, 219, 221, 222, 228, 225, 226, 229, 220, 220, 226, 228, 230, 225, 225]
+temp Some(0.8) | true, 1 random edit: FAIL 9/20 weak 11/20 | failures min 1 median 5 max 13 | all [5, 7, 2, 13, 10, 9, 13, 2, 4, 5, 3, 7, 2, 5, 6, 4, 7, 10, 1, 4]
+temp Some(0.8) | true, 5 random edits: FAIL 20/20 weak 0/20 | failures min 14 median 25 max 35 | all [22, 20, 14, 35, 28, 32, 27, 26, 25, 30, 22, 24, 21, 26, 21, 22, 29, 26, 23, 22]

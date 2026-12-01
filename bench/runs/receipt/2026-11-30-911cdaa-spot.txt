@@ -1,0 +1,19 @@
+Detection by the spot check: 2026-11-30-911cdaa-spot.csv. Qwen2.5-0.5B, Q8, fused, greedy, 128
+tokens, 20 prompts of bench/prompts/receipt/. The columns d1, d5, d20, d100 are
+the numbers of the 50 random seeds for which 1, 5, 20, or 100 random
+(stage, position) pairs find a difference. fail_fraction is the share of all
+pairs that differ. by_stage is the share of the positions that fail at each stage.
+
+Code: the commit 911cdaa, built with scripts/build-release.sh. The SHA-256 of
+the fornace-receipt binary is
+107a646d8e1d4dd30f2055421ca36b03afb71b32bc5d0c2e0a064fc50b0e52bd.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1, on a charger. The program that makes the cheats is not in the repository.
+
+Mean share of the 50 seeds and 20 prompts that find the cheat (%):
+cheat | 1 pair | 5 | 20 | 100
+one-position | 0.4 | 1.6 | 7.3 | 38.2
+honest | 0.0 | 0.0 | 0.0 | 0.0
+q4-trace | 97.5 | 100.0 | 100.0 | 100.0
+true-trace-1.5b-tokens | 1.7 | 8.5 | 27.7 | 78.8
+true-trace-q4-tokens | 1.6 | 7.1 | 27.0 | 75.6
+one-layer | 3.1 | 17.8 | 54.8 | 98.1
