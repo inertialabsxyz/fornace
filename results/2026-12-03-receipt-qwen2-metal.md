@@ -149,8 +149,8 @@ version. Not tested: a second machine, user, or Xcode.
 Easy. A changed copy of the program took its tokens from another process, and
 asked the Secure Enclave to sign a receipt that names the honest program and
 model. The change is 17 added lines and 4 removed, with a 6-line script that
-reads tokens from llama.cpp. From the start of the
-work to the first receipt took 127 s. A coding agent wrote the change, so this is its time, not the time of a person. That receipt passed the 8
+reads tokens from llama.cpp. The first receipt came less than one hour
+after the start of the work. A coding agent wrote the change, so this is its time, not the time of a person. That receipt passed the 8
 other checks, and failed the token check and the
 re-run. The claim and llama.cpp both had repeat penalty 1.1. The receipts that pass every check came after a change of the
 penalty to 1.0, and the time of that change was not measured. The code is not published. The key was a new enclave key that
@@ -307,9 +307,7 @@ sum over the values), RMSNorm with its square root, SiLU, RoPE, the rounding
 and range check of each value, the link of each layer to the next, and the
 sampler. These can cost more than the matmuls. The estimate also assumes
 separate proofs of 16 positions. A proof of more positions at once was not
-measured. A published system proves the whole Qwen2-0.5B in 2.71 s on 32
-server cores, under its own integer rules and with no zero-knowledge (Jolt
-Atlas; not checked here).
+measured.
 
 **What the proof shows, and what not.** A proof shows that someone computed
 the integer reference on these weights and this input. It does not show where,
@@ -346,7 +344,7 @@ result does not test one.
 | Greedy Q8 and Q4 at batch 1 are 100 % repeatable | 100 % (all 320 Q8 and Q4 re-runs, batch 1 and 4) | Yes |
 | Batch 4 differs from batch 1 for some prompts | BF16: 16 to 19 of 20 differ. Q8 and Q4: 0 of 20 | Yes, for BF16 only |
 | Two clean builds do not have the same bytes | Default flags: equal in two directories, not equal with other home paths. Release script: equal | Partly |
-| The attack needs fewer than 50 lines and less than one hour | 17 added, 4 removed; 127 s to a receipt that passes all but the token check and the re-run. The time to a receipt that passes every check was not measured | Yes for the lines; the time only in part |
+| The attack needs fewer than 50 lines and less than one hour | 17 added, 4 removed; less than one hour to a receipt that passes all but the token check and the re-run. The time to a receipt that passes every check was not measured | Yes for the lines; the time only in part |
 | The Q4 honest token check finds 100 % top choice or near ties | 20 of 20 receipts, 100 % | Yes |
 | The token check costs less than 10 % of generation | 19 % (7B), 35 to 38 % (0.5B) | No |
 | A 512-token trace is about 88 MB | 47.7 MB (*calc*: 26 stages × 3,584 B × 512). 35.9 MB for 385 positions, measured | No, less: one boundary for each layer, not two |
