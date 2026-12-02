@@ -1114,6 +1114,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "fornace-prove"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "candle-core",
+ "clap",
+ "fornace-engine",
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fornace-receipt"
 version = "0.0.1"
 dependencies = [

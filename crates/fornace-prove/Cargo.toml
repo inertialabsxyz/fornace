@@ -1,0 +1,19 @@
+[package]
+name = "fornace-prove"
+description = "An integer reference of the Qwen2 forward pass, for a proof of what the model computed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+metal = ["fornace-engine/metal"]
+
+[dependencies]
+fornace-engine.workspace = true
+candle-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
