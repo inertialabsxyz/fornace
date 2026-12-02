@@ -1,0 +1,40 @@
+The agreement of the integer reference (crates/fornace-prove) with the Metal
+run. One JSON line for each prompt:
+  2026-12-02-096d58a-agreement.jsonl          bench/prompts/receipt/ (20)
+  2026-12-02-096d58a-agreement-set2.jsonl     bench/prompts/receipt-2/ (20)
+  2026-12-02-096d58a-agreement-control-bf16.jsonl
+                                              a control: the Metal run in BF16
+
+Code: the commit 096d58a. The SHA-256 of the fornace-agreement binary is
+45bc1a89b6065b651d28d7d651601b905f4e628f52cabe0b5e2534dc436cd351.
+Machine: Apple M4 Pro, 24 GB, macOS 27.2.1.
+Model: Qwen2.5-0.5B-Instruct, model-q8_0.gguf. Metal: Q8_0 (or BF16 for the
+control), fused attention, greedy, repeat penalty 1.1, 256 tokens,
+ignore_eos. The reference uses Q8_0 in all three files.
+
+Method: the engine generates on Metal. The reference runs one forward pass
+of the prompt and that output, and chooses a token at each output position,
+with the Metal output before it as the context. "same" counts the positions
+where it chooses the Metal token. "differences" gives each other position,
+with the margin of the reference choice over the Metal token in each model.
+"stage_rel_l2" is the relative L2 difference of each stage of the residual
+stream (the embedding, the output of each layer, the last norm) from the
+Metal values of the same tokens. "ranges" gives the largest absolute values
+in the reference so far in the run, for the field size of a proof.
+
+Results:
+  receipt/      5,120 of 5,120 positions the same, no prompt with a difference
+  receipt-2/    5,120 of 5,120 positions the same, no prompt with a difference
+  BF16 control  5,015 of 5,120 the same, 19 of 20 prompts with a difference
+                (the first at positions 2 to 78), 105 differences
+The smallest gap between the two largest reference logits was 0.00046
+(receipt-2/) and 0.00060 (receipt/). The stage difference from Metal was
+at most 1.1e-3. A run with the same code before the commit gave the same
+records.
+
+./target/release/fornace-agreement --out 2026-12-02-096d58a-agreement.jsonl
+./target/release/fornace-agreement --prompts bench/prompts/receipt-2 \
+  --out 2026-12-02-096d58a-agreement-set2.jsonl
+./target/release/fornace-agreement --dtype f16 \
+  --out 2026-12-02-096d58a-agreement-control-bf16.jsonl
+(cargo build --release -p fornace-prove --features metal)
