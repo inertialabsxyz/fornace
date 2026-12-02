@@ -1,0 +1,63 @@
+# --rows 64 --cols 64 --n 1 --zk on --check
+check,zk_q_public_honest(expect ACCEPTED),ACCEPTED
+check,zk_q_committed_honest(expect ACCEPTED),ACCEPTED
+check,zk_z_changed_verifier_side,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_z_changed_prover_side,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x23881aa7eac64e2266707d175628efb
+check,zk_z_changed_in_proof_and_verifier,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x1a5b66f3f67f62c6f832d907f0bffa1
+check,zk_q_public_weight_changed,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_q_public_weight_changed_proof_relabelled,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x191b1b78769bc40f0be2a2
+check,zk_q_committed_weight_changed_after_commit,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x0f87a8c74ba6e779afcd072
+check,zk_q_committed_fresh_commit_to_changed_q,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x28f6889be17cdda85ecba1ba697090faeaa06d809de235807
+check,zk_other_x_verifier_expects_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_other_x_proof_relabelled_z2,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x1a5b66f3f67f62c6f832d907f0bffa1
+check,zk_other_x_verifier_holds_com_x2_and_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVecto
+check,zk_other_x_verifier_holds_com_x2_and_z1,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x1253672298b6691cffe222ce5a2711e243e1675747923851a6
+check,zk_x_precommit_honest(expect ACCEPTED),ACCEPTED
+# --rows 64 --cols 64 --n 16 --zk on --check
+check,zk_q_public_honest(expect ACCEPTED),ACCEPTED
+check,zk_q_committed_honest(expect ACCEPTED),ACCEPTED
+check,zk_z_changed_verifier_side,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_z_changed_prover_side,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x1f153455defe36710f5e4f583fe8742
+check,zk_z_changed_in_proof_and_verifier,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x23565e38f78507a18c5b18a7a4caa78
+check,zk_q_public_weight_changed,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_q_public_weight_changed_proof_relabelled,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x2941dce0fb01f5e040fa61
+check,zk_q_committed_weight_changed_after_commit,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x20b92e95109945830def677
+check,zk_q_committed_fresh_commit_to_changed_q,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x25f9e89f38faa9a62be577bbfbb6f984b4c571a7ad6693497
+check,zk_other_x_verifier_expects_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_other_x_proof_relabelled_z2,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x23565e38f78507a18c5b18a7a4caa78
+check,zk_other_x_verifier_holds_com_x2_and_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVecto
+check,zk_other_x_verifier_holds_com_x2_and_z1,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x14a23f5616b4e25cd290b48edba852b10b9daab70ebea18a9f
+check,zk_x_precommit_honest(expect ACCEPTED),ACCEPTED
+# --rows 64 --cols 64 --n 1 --zk off --check
+check,gkr_honest(expect ACCEPTED),ACCEPTED
+check,gkr_z_changed_verifier_side,REJECTED,Values for public input layer Input(2) were not as expected by the verifier.
+check,gkr_z_changed_prover_side,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The sum of the current rounds evaluations do no
+check,gkr_q_public_weight_changed,REJECTED,Values for public input layer Input(0) were not as expected by the verifier.
+check,gkr_other_x_verifier_expects_z2,REJECTED,Values for public input layer Input(2) were not as expected by the verifier.
+check,gkr_z_changed_in_proof_and_verifier,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do not equal
+check,gkr_q_public_weight_changed_proof_relabelled,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do 
+check,gkr_other_x_proof_relabelled_z2,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do not equal 
+# --rows 64 --cols 64 --n 16 --zk off --check
+check,gkr_honest(expect ACCEPTED),ACCEPTED
+check,gkr_z_changed_verifier_side,REJECTED,Values for public input layer Input(2) were not as expected by the verifier.
+check,gkr_z_changed_prover_side,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The sum of the current rounds evaluations do no
+check,gkr_q_public_weight_changed,REJECTED,Values for public input layer Input(0) were not as expected by the verifier.
+check,gkr_other_x_verifier_expects_z2,REJECTED,Values for public input layer Input(2) were not as expected by the verifier.
+check,gkr_z_changed_in_proof_and_verifier,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do not equal
+check,gkr_q_public_weight_changed_proof_relabelled,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do 
+check,gkr_other_x_proof_relabelled_z2,REJECTED,[verifiable_circuit.rs:220] called `Result::unwrap()` on an `Err` value: The final rounds evaluations at r do not equal 
+# --rows 896 --cols 896 --n 16 --zk on --check
+check,zk_q_public_honest(expect ACCEPTED),ACCEPTED
+check,zk_q_committed_honest(expect ACCEPTED),ACCEPTED
+check,zk_z_changed_verifier_side,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_z_changed_prover_side,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x0a51053818b476cb6561db1e7600ea9
+check,zk_z_changed_in_proof_and_verifier,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x174b0023921261aff60fa1e4509e962
+check,zk_q_public_weight_changed,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_q_public_weight_changed_proof_relabelled,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x10686f325bf7dd64ac097b
+check,zk_q_committed_weight_changed_after_commit,REJECTED,[primitives/proof_of_dot_prod.rs:162] assertion `left == right` failed   left: G1 { x: 0x1d47f6c617f7c2024be4bf0
+check,zk_q_committed_fresh_commit_to_changed_q,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x2b0a2e41c8fd495a6cb1425065be67537e2a960bdb4e0d321
+check,zk_other_x_verifier_expects_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVector { b
+check,zk_other_x_proof_relabelled_z2,REJECTED,[primitives/proof_of_sumcheck.rs:124] assertion `left == right` failed   left: G1 { x: 0x174b0023921261aff60fa1e4509e962
+check,zk_other_x_verifier_holds_com_x2_and_z2,REJECTED,[gkr.rs:288] assertion `left == right` failed   left: MultilinearExtension { f: Evaluations { evals: BitPackedVecto
+check,zk_other_x_verifier_holds_com_x2_and_z1,REJECTED,[gkr.rs:325] assertion `left == right` failed   left: [G1 { x: 0x0c7bd493c76f5cb35d5acd65604f529126ccfd3602d1988ba1
+check,zk_x_precommit_honest(expect ACCEPTED),ACCEPTED

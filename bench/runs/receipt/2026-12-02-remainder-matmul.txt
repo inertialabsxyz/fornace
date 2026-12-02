@@ -1,0 +1,18 @@
+The cost of a Remainder_CE proof of one integer matmul of the size of one
+Qwen2.5-0.5B projection: 2026-12-02-remainder-matmul.csv, one line for each
+run, made by prove/remainder-matmul/queue.sh. prove/remainder-matmul/README.md
+gives the statement, the columns, the table of medians, and the limits.
+prove/remainder-matmul/checks.txt gives the tampering checks.
+
+Code: prove/remainder-matmul, in the commit with this file. Remainder_CE
+5687fe7f3a077c75c374422ef79f22e3860de9c1, with no change, feature "parallel".
+The options --sizes and --absorb-only came after the timed runs, and the code
+of the timed runs did not change.
+Machine: Apple M4 Pro, 14 cores, 24 GB, macOS 27.2.1, rustc 1.98.1. The
+1-minute load before each run is in the column load1_before. Other work ran
+on the machine during the 64 x 64 runs (load 6.8 to 8.4).
+
+The weights and the inputs are random, from a fixed seed, in the ranges of
+Q8_0 weights and of the activations. The proof is of Z = Q · X only (or of
+the sum of the scaled blocks, with --scales). It is not a proof of a model
+layer, and it is not a proof of the Metal run.
