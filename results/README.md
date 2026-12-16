@@ -5,6 +5,7 @@ the result with a number. To write a result, use [TEMPLATE.md](TEMPLATE.md).
 
 | Date | Title | Commit | Link |
 |---|---|---|---|
+| 2026-12-17 | A 7B model and a prompt with placeholders raise state-masked ledger success on Metal from 32 % to 61 %, and cut false alarms from 178 to 97 of 540 | `6605574`, `f34ef84`, `f804a7e`, `a06b837` | [result](2026-12-17-constrained-sampling-7b-prompt-qwen2-metal.md) |
 | 2026-12-03 | A Secure Enclave receipt shows who signed, not what ran: with a 17-line change, 37 of 40 receipts for llama.cpp tokens pass every check, and a zero-knowledge proof of one matmul takes 3.7 s | `911cdaa`, `07733c5`, `fdcb039` | [result](2026-12-03-receipt-qwen2-metal.md) |
 | 2026-12-02 | Q8 and Q4 Qwen2.5-0.5B on Metal give the same greedy tokens at batch 1 and 4 and with both attention kernels, and an integer version of the model chooses the same token at 10,240 of 10,240 positions | `911cdaa`, `07733c5`, `096d58a`, `b3b3340` | [result](2026-12-02-deterministic-inference-qwen2-metal.md) |
 | 2026-11-20 | A tile kernel makes Candle's Q4_0 matmuls for 8 rows 2× faster on Metal, and lifts Fornace's agent load at Q4 from 318 to 436 tok/s | `6996c8f`, `c0d8372`, `18a032a` | [result](2026-11-20-metal-gap-qwen2-metal.md) |
