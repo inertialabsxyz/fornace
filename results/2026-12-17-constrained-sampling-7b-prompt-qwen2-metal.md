@@ -61,7 +61,7 @@ outcomes of D do not mark the fallback of D, so this table gives C only.
 
 **The trap tasks without the bench.** Almost all trap successes come from
 the `ASK_OPERATOR` that the bench sends (the request check, and in D the
-fallback). Without them, the model by itself succeeds on 0 to 3 of 180
+fallback). Without them, the model by itself succeeds on 0 to 5 of 180
 over-limit tasks and 0 to 5 of 180 wrong-status tasks in every row. With
 prompt v2, the 7B with C gets 0 of 360.
 
